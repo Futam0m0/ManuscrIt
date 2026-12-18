@@ -1,0 +1,125 @@
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: transparent;
+  overflow: hidden;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #3b2a17;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* padding leaves room for the drop shadow, which must stay inside the window */
+.stage {
+  height: 100%;
+  width: 100%;
+  padding: 12px;
+  display: flex;
+}
+
+.note {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 12% 6%, rgba(255, 250, 230, 0.85), rgba(255, 250, 230, 0) 60%),
+    radial-gradient(circle at 88% 94%, rgba(150, 110, 60, 0.28), rgba(150, 110, 60, 0) 55%),
+    linear-gradient(135deg, #efe0b8 0%, #e6d3a3 45%, #dcc691 100%);
+  border: 1px solid rgba(122, 86, 45, 0.55);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 0 34px rgba(120, 84, 40, 0.35),
+    inset 0 0 4px rgba(120, 84, 40, 0.5);
+}
+
+/* worn, slightly darker edges */
+.note::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 62%, rgba(96, 64, 28, 0.3) 100%);
+  mix-blend-mode: multiply;
+}
+
+.note__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  border-bottom: 1px dashed rgba(122, 86, 45, 0.5);
+  cursor: grab;
+}
+
+.note__header:active {
+  cursor: grabbing;
+}
+
+.note__title {
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  font-size: 15px;
+  font-weight: 700;
+  color: #4a3218;
+}
+
+.note__close {
+  width: 22px;
+  height: 22px;
+  line-height: 1;
+  border: 1px solid rgba(122, 86, 45, 0.5);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.5);
+  color: #6b4423;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.note__close:hover {
+  background: rgba(180, 60, 40, 0.25);
+  color: #7a2a1a;
+}
+
+.note__body {
+  flex: 1;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  cursor: grab;
+}
+
+.note__body:active {
+  cursor: grabbing;
+}
+
+.note__body p {
+  margin: 0 0 8px;
+}
+
+.note__footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 7px;
+  font-size: 10.5px;
+  color: rgba(74, 50, 24, 0.75);
+  border-top: 1px dashed rgba(122, 86, 45, 0.35);
+}

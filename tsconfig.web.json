@@ -1,0 +1,7 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
+  "include": ["src/renderer/src/**/*", "src/pbreload/*.d.ts"],
+  "compilerOptions": {
+    "composite": true
+  }
+}
