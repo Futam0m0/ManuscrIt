@@ -1,17 +1,29 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { NoteState, ResizeDirection } from '../shared/notes'
+import type {
+  DeleteNoteResult,
+  NoteMeta,
+  NotePaths,
+  NoteReports,
+  NoteState,
+  ResizeDirection
+} from '../shared/notes'
 
 /**
  * The single, explicit bridge between the sandboxed renderer and the main process.
  *
- * Only these operations are exposed - no Node.js, no filesystem, no shell. Every
- * message is resolved to the calling note in the main process, so the renderer never
- * supplies (and therefore can never forge) a note id.
+ * Only these operations are exposed - no Node.js, no filesystem, no shell. There are two
+ * small surfaces:
+ *
+ *  - `noteApi`, used by a note window. Every message is resolved to the calling note in
+ *    the main process, so the renderer never supplies (and can never forge) a note id.
+ *  - `devApi`, used only by the temporary development-control panel. It may name a note by
+ *    id, but the main process validates that id against the note-id rules before it ever
+ *    reaches the filesystem, and it can never supply a path.
  */
 const noteApi = {
   /** Read this note's data and desktop-attachment state. */
   getState: (): Promise<NoteState | null> => ipcRenderer.invoke('note:get-state'),
-  /** Ask the main process to close this note. */
+  /** Ask the main process to close this note (its file and registry entry survive). */
   close: (): void => {
     ipcRenderer.send('note:close')
   },
@@ -31,6 +43,12 @@ const noteApi = {
   resizeEnd: (): void => {
     ipcRenderer.send('note:resize-end')
   },
+  /** Rename this note (its id, and therefore its file, does not change). */
+  rename: (title: string): Promise<NoteMeta | null> =>
+    ipcRenderer.invoke('note:rename', { title }),
+  /** Change whether a later phase should show this note when the application starts. */
+  setDisplayOnStartup: (value: boolean): Promise<NoteMeta | null> =>
+    ipcRenderer.invoke('note:set-display-on-startup', { value }),
   /** Temporary Phase 2 development control: create another note. */
   createNote: (): void => {
     ipcRenderer.send('note:create')
@@ -41,12 +59,36 @@ const noteApi = {
   }
 }
 
+/** Temporary Phase 3 development controls. Not the future dashboard. */
+const devApi = {
+  /** Create a note and show it on the desktop. */
+  createNote: (): Promise<NoteMeta | null> => ipcRenderer.invoke('dev:create-note'),
+  /** Every note in the registry, whether or not it is on the desktop. */
+  listNotes: (): Promise<NoteMeta[]> => ipcRenderer.invoke('dev:list-notes'),
+  /** Show a stored note on the desktop again. */
+  openNote: (id: string): Promise<NoteMeta | null> => ipcRenderer.invoke('dev:open-note', { id }),
+  /** Close a note window, keeping its file and registry entry. */
+  closeNote: (id: string): Promise<boolean> => ipcRenderer.invoke('dev:close-note', { id }),
+  /** Delete a note permanently. Requires an explicit confirmation flag. */
+  deleteNote: (id: string, confirmed: boolean): Promise<DeleteNoteResult> =>
+    ipcRenderer.invoke('dev:delete-note', { id, confirmed }),
+  /** Where notes are stored on this machine. */
+  getPaths: (): Promise<NotePaths | null> => ipcRenderer.invoke('dev:get-paths'),
+  /** Every load/save problem met so far. */
+  getReports: (): Promise<NoteReports> => ipcRenderer.invoke('dev:get-reports'),
+  /** Write every pending change now (instead of waiting for the autosave delay). */
+  flush: (): Promise<void> => ipcRenderer.invoke('dev:flush')
+}
+
+const bridge = { noteApi, devApi }
+
 const isContextIsolated =
   typeof process !== 'undefined' &&
   (process as { contextIsolated?: boolean }).contextIsolated === true
 
 if (isContextIsolated) {
-  contextBridge.exposeInMainWorld('noteApi', noteApi)
+  contextBridge.exposeInMainWorld('noteApi', bridge.noteApi)
+  contextBridge.exposeInMainWorld('devApi', bridge.devApi)
 } else {
-  ;(window as unknown as { noteApi: typeof noteApi }).noteApi = noteApi
+  Object.assign(window as unknown as typeof bridge, bridge)
 }

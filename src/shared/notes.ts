@@ -5,20 +5,14 @@
  * the note data model, the resize directions and the desktop-attachment shape.
  */
 
-/** In-memory note record. Persistence is intentionally out of scope for Phase 2. */
-export interface NoteData {
-  id: string
-  title: string
-  content: string
-  /** Left edge, CSS pixels (device-independent), screen space. */
-  x: number
-  /** Top edge, CSS pixels (device-independent), screen space. */
-  y: number
-  /** Width in CSS pixels. */
-  width: number
-  /** Height in CSS pixels. */
-  height: number
-}
+import type { PersistedNote } from './noteFile'
+
+/**
+ * The stored note, re-exported here so the rest of the app can talk about "a note"
+ * without importing the persistence module directly. From Phase 3 on, this *is* the
+ * in-memory note model used by the window manager - there is no second, separate shape.
+ */
+export type { PersistedNote, NoteMeta } from './noteFile'
 
 /** The eight directions a note can be resized from. */
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -36,8 +30,54 @@ export interface DesktopAttachment {
 
 /** Everything the renderer needs to draw a note. */
 export interface NoteState {
-  note: NoteData
+  note: PersistedNote
   attachment: DesktopAttachment | null
+}
+
+/**
+ * A problem found while reading or writing note files.
+ *
+ * Serializable on purpose: these are sent to the renderer so a corrupt or unreadable note
+ * can be reported to the user instead of being silently dropped.
+ */
+export interface NoteReport {
+  code: string
+  /** Absolute path of the file the problem was found in. */
+  file: string
+  message: string
+}
+
+/**
+ * Every problem the storage layer has met so far, split by when it happened.
+ *
+ * Shown by the temporary development controls: a problem is reported to the user, never
+ * swallowed, and never stops the remaining notes from loading.
+ */
+export interface NoteReports {
+  loadErrors: NoteReport[]
+  saveErrors: NoteReport[]
+}
+
+/** Result of a confirmed note deletion. */
+export interface DeleteNoteResult {
+  deleted: boolean
+  /** Present when the deletion failed, or when the request was rejected. */
+  error?: string
+}
+
+/**
+ * Where notes are stored on this machine.
+ *
+ * Sent to the renderer so the temporary development controls can show the real folder
+ * (normalised for display) - the renderer can display these paths but can never *choose*
+ * one: every file operation resolves its path inside the main process.
+ */
+export interface NotePaths {
+  root: string
+  notes: string
+  settings: string
+  backups: string
+  preferences: string
 }
 
 /** Size / position limits, shared so the UI and the main process agree. */

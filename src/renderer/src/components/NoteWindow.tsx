@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { RESIZE_DIRECTIONS, type NoteState, type ResizeDirection } from '../../../shared/notes'
+import { textFromDoc } from '../../../shared/noteFile'
 
 /**
  * A single frameless parchment note.
@@ -8,11 +9,16 @@ import { RESIZE_DIRECTIONS, type NoteState, type ResizeDirection } from '../../.
  * because the window is re-parented into the Windows desktop layer and is moved and
  * sized natively by the main process. The renderer only reports pointer deltas over
  * IPC - it never touches Win32 itself.
+ *
+ * The note never sends its own id either: the main process resolves the note from the
+ * sender window. Renaming, moving and resizing therefore cannot be aimed at another note.
  */
 export default function NoteWindow() {
   const [state, setState] = useState<NoteState | null>(null)
   const [interactions, setInteractions] = useState(0)
   const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight })
+  /** Title being typed. `null` means "show whatever is stored". */
+  const [draftTitle, setDraftTitle] = useState<string | null>(null)
 
   const dragOrigin = useRef<{ x: number; y: number } | null>(null)
   const resizeOrigin = useRef<{
@@ -119,6 +125,28 @@ export default function NoteWindow() {
     window.noteApi.createNote()
   }, [])
 
+  const storedTitle = state?.note.title ?? ''
+  const titleValue = draftTitle ?? storedTitle
+
+  /** Send the typed title to the main process; a rename never changes the note's id. */
+  const commitTitle = useCallback(() => {
+    if (draftTitle === null) return
+    const next = draftTitle.trim()
+    if (next === storedTitle || next.length === 0) {
+      setDraftTitle(null)
+      return
+    }
+    void window.noteApi
+      .rename(next)
+      .then(() => setDraftTitle(null))
+      .catch(() => setDraftTitle(null))
+  }, [draftTitle, storedTitle])
+
+  const displayOnStartup = state?.note.displayOnStartup ?? true
+  const handleToggleStartup = useCallback(() => {
+    void window.noteApi.setDisplayOnStartup(!displayOnStartup)
+  }, [displayOnStartup])
+
   const attachment = state?.attachment ?? null
   const statusLabel = attachment
     ? attachment.attached
@@ -136,12 +164,29 @@ export default function NoteWindow() {
         onPointerCancel={stopDrag}
       >
         <div className="note__header">
-          <span className="note__title">{state?.note.title ?? 'Parchment'}</span>
+          <input
+            className="note__title"
+            value={titleValue}
+            aria-label="Note title"
+            title="Note title - edits are saved automatically"
+            spellCheck={false}
+            onPointerDown={(event) => event.stopPropagation()}
+            onChange={(event) => setDraftTitle(event.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.currentTarget.blur()
+              } else if (event.key === 'Escape') {
+                setDraftTitle(null)
+                event.currentTarget.blur()
+              }
+            }}
+          />
           <div className="note__header-actions">
             <button
               className="note__action"
               type="button"
-              title="New note (temporary Phase 2 control)"
+              title="New note (temporary development control)"
               aria-label="Create another note"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleCreateNote}
@@ -152,7 +197,7 @@ export default function NoteWindow() {
               className="note__close"
               type="button"
               aria-label="Close note"
-              title="Close note"
+              title="Close note (keeps its file)"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleClose}
             >
@@ -162,14 +207,31 @@ export default function NoteWindow() {
         </div>
 
         <div className="note__body">
-          <p>{state?.note.content ?? 'Hear ye, hear ye.'}</p>
+          {state ? (
+            textFromDoc(state.note.content)
+              .split('\n')
+              .map((line, index) => <p key={index}>{line}</p>)
+          ) : (
+            <p className="note__hint">Summoning the parchment...</p>
+          )}
           <p className="note__hint">Drag the heading to move - drag an edge or corner to resize.</p>
         </div>
 
         <div className="note__footer">
           <span>{statusLabel}</span>
+          <button
+            className="note__startup"
+            type="button"
+            title="Whether a later phase should show this note when the app starts"
+            aria-label="Toggle display on startup"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={handleToggleStartup}
+          >
+            startup: {displayOnStartup ? 'on' : 'off'}
+          </button>
           <span>
             {size.width}&times;{size.height} &middot; interactions: {interactions}
+            {state ? ` · saved ${new Date(state.note.updatedAt).toLocaleTimeString()}` : ''}
           </span>
         </div>
 

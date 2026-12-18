@@ -1,6 +1,13 @@
-import type { NoteState, ResizeDirection } from '../../../shared/notes'
+import type {
+  DeleteNoteResult,
+  NoteMeta,
+  NotePaths,
+  NoteReports,
+  NoteState,
+  ResizeDirection
+} from '../../../shared/notes'
 
-/** Shape of the bridge exposed by `src/preload/index.ts`. */
+/** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
 export interface NoteApi {
   getState: () => Promise<NoteState | null>
   close: () => void
@@ -8,12 +15,32 @@ export interface NoteApi {
   resizeStart: (direction: ResizeDirection) => void
   resizeMove: (direction: ResizeDirection, dx: number, dy: number) => void
   resizeEnd: () => void
+  rename: (title: string) => Promise<NoteMeta | null>
+  setDisplayOnStartup: (value: boolean) => Promise<NoteMeta | null>
   createNote: () => void
   onState: (listener: (state: NoteState) => void) => void
+}
+
+/**
+ * Shape of the temporary `devApi` bridge, used only by the development-control panel.
+ *
+ * It may name a note by id, but it can never supply a filesystem path: every id is
+ * validated in the main process before it reaches the filesystem.
+ */
+export interface DevApi {
+  createNote: () => Promise<NoteMeta | null>
+  listNotes: () => Promise<NoteMeta[]>
+  openNote: (id: string) => Promise<NoteMeta | null>
+  closeNote: (id: string) => Promise<boolean>
+  deleteNote: (id: string, confirmed: boolean) => Promise<DeleteNoteResult>
+  getPaths: () => Promise<NotePaths | null>
+  getReports: () => Promise<NoteReports>
+  flush: () => Promise<void>
 }
 
 declare global {
   interface Window {
     noteApi: NoteApi
+    devApi: DevApi
   }
 }

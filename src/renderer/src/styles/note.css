@@ -152,8 +152,10 @@ body {
 .note__footer {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 5px 10px 7px;
   font-size: 10.5px;
   color: rgba(74, 50, 24, 0.75);
@@ -253,3 +255,53 @@ body {
   right: -3px;
   cursor: nwse-resize;
 }
+
+/* --- title field ----------------------------------------------------------- */
+/* The heading is an input, so the title can be edited in place. It stays visually
+   identical to the Phase 2 label, and stops pointer events from starting a drag. */
+.note__title {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  font-family: inherit;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  font-size: 15px;
+  font-weight: 700;
+  color: #4a3218;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.note__title:hover {
+  border-color: rgba(122, 86, 45, 0.35);
+}
+
+.note__title:focus {
+  outline: none;
+  border-color: rgba(122, 86, 45, 0.75);
+  background: rgba(255, 250, 232, 0.55);
+  cursor: text;
+}
+
+/* --- startup toggle -------------------------------------------------------- */
+.note__startup {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid rgba(122, 86, 45, 0.4);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.4);
+  font-family: inherit;
+  font-size: 10.5px;
+  color: #4a3218;
+  cursor: pointer;
+}
+
+.note__startup:hover {
+  background: rgba(255, 248, 225, 0.85);
+}
+

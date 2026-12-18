@@ -1,17 +1,22 @@
 /**
  * Note window manager (Electron main process).
  *
- * Owns the lifecycle of every note: creating a `BrowserWindow` per note, tracking its
- * id, keeping the in-memory {@link NoteData} model in sync with the real Win32
- * rectangle, and routing moves / resizes to `desktopIntegration.ts`.
+ * Owns the lifecycle of every note *window*: creating a `BrowserWindow` per note, tracking
+ * its id, moving and resizing it natively, and closing it again.
+ *
+ * From Phase 3 the note *data* lives in the {@link NoteRepository}, not here. That is what
+ * makes the two operations distinct:
+ *
+ *  - **Closing** a note only closes its window. Its file and its registry entry survive,
+ *    so it can be reopened later.
+ *  - **Deleting** a note removes its file and its registry entry for good.
  *
  * No Win32 details live here - this module only speaks in CSS pixels and delegates the
- * desktop-layer work. The renderer never talks to Win32 either; it only sends pointer
- * deltas over the preload bridge.
+ * desktop-layer work to `desktopIntegration.ts`. The renderer never talks to Win32 either;
+ * it only sends pointer deltas over the preload bridge.
  */
 
 import { BrowserWindow, screen } from 'electron'
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
   attachToDesktop,
@@ -25,11 +30,17 @@ import {
   NOTE_CASCADE_STEP,
   NOTE_LIMITS,
   RESIZE_DIRECTIONS,
-  type NoteData,
   type NoteState,
+  type PersistedNote,
   type ResizeDirection
 } from '../../shared/notes'
+import { docFromText, type NoteMeta } from '../../shared/noteFile'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
+import type { NoteRepository } from '../storage/noteRepository'
+
+/** Text a brand-new note starts with, so a fresh parchment is not just blank paper. */
+const DEFAULT_NOTE_TEXT =
+  'Hear ye, hear ye. This parchment lives on the Windows desktop - drag the header to move it, drag an edge to resize it.'
 
 interface ResizeSession {
   direction: ResizeDirection
@@ -40,15 +51,39 @@ interface ResizeSession {
 }
 
 interface ManagedNote {
-  note: NoteData
+  /** The note this window shows; the data itself lives in the repository. */
+  noteId: string
   window: BrowserWindow
   attachment: DesktopAttachment | null
   resize: ResizeSession | null
 }
 
-const notes = new Map<string, ManagedNote>()
+/** Windows that are currently open, keyed by note id. A subset of the repository. */
+const windows = new Map<string, ManagedNote>()
 /** How many notes have been created, used to cascade new windows. */
 let cascadeIndex = 0
+let repository: NoteRepository | null = null
+
+const changeListeners = new Set<() => void>()
+
+/** Supply the note registry. Called once, from the main process, before any note is made. */
+export function setNoteRepository(next: NoteRepository | null): void {
+  repository = next
+}
+
+/** Subscribe to registry changes (a note opened, closed, renamed or deleted). */
+export function onNotesChanged(listener: () => void): void {
+  changeListeners.add(listener)
+}
+
+function notifyChanged(): void {
+  for (const listener of changeListeners) listener()
+}
+
+function requireRepository(): NoteRepository {
+  if (!repository) throw new Error('the note repository has not been initialised yet')
+  return repository
+}
 
 /** Physical pixels per CSS pixel for the display the pointer is currently on. */
 function activeScaleFactor(): number {
@@ -60,60 +95,89 @@ function hwndOf(entry: ManagedNote): Buffer {
   return Buffer.from(entry.window.getNativeWindowHandle())
 }
 
-/**
- * Re-read the window's real Win32 rectangle so the in-memory model never drifts from
- * what is actually on screen after a natively applied move or resize.
- */
-function syncFromNative(entry: ManagedNote): void {
-  const rect = getBoundsNative(hwndOf(entry))
-  if (!rect) return
-  const scale = activeScaleFactor()
-  entry.note.x = Math.round(rect.left / scale)
-  entry.note.y = Math.round(rect.top / scale)
-  entry.note.width = Math.round((rect.right - rect.left) / scale)
-  entry.note.height = Math.round((rect.bottom - rect.top) / scale)
-}
-
-function toState(entry: ManagedNote): NoteState {
-  return { note: { ...entry.note }, attachment: entry.attachment }
-}
-
 function findEntryByWindow(window: BrowserWindow | null): ManagedNote | undefined {
   if (!window) return undefined
-  for (const entry of notes.values()) {
+  for (const entry of windows.values()) {
     if (entry.window === window) return entry
   }
   return undefined
 }
 
-/** Validate an untrusted value coming over IPC as a resize direction. */
-export function isResizeDirection(value: unknown): value is ResizeDirection {
-  return typeof value === 'string' && (RESIZE_DIRECTIONS as readonly string[]).includes(value)
+function metaFor(note: PersistedNote): NoteMeta {
+  return {
+    id: note.id,
+    title: note.title,
+    x: note.x,
+    y: note.y,
+    width: note.width,
+    height: note.height,
+    displayOnStartup: note.displayOnStartup,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    open: windows.has(note.id)
+  }
 }
 
 /**
- * Create a note window and attach it to the Windows desktop layer.
- *
- * New notes cascade down-right from the top-left work-area anchor so consecutive notes
- * never stack exactly on top of each other.
+ * Re-read the window's real Win32 rectangle and record it on the note, so the stored
+ * position and size never drift from what is actually on screen. The write itself is
+ * debounced by the repository, so dragging does not touch the disk on every movement.
  */
-export function createNote(overrides: Partial<NoteData> = {}): NoteData {
-  const area = screen.getPrimaryDisplay().workArea
-  const step = cascadeIndex++
-  const baseX = Math.round(area.x + area.width * 0.2)
-  const baseY = Math.round(area.y + area.height * 0.2)
+function syncFromNative(entry: ManagedNote): void {
+  const rect = getBoundsNative(hwndOf(entry))
+  if (!rect) return
+  const scale = activeScaleFactor()
+  requireRepository().update(entry.noteId, {
+    x: Math.round(rect.left / scale),
+    y: Math.round(rect.top / scale),
+    width: Math.round((rect.right - rect.left) / scale),
+    height: Math.round((rect.bottom - rect.top) / scale)
+  })
+}
 
-  const note: NoteData = {
-    id: `note-${randomUUID()}`,
-    title: overrides.title ?? `Parchment ${step + 1}`,
-    content:
-      overrides.content ??
-      'Hear ye, hear ye. This parchment lives on the Windows desktop - drag the header to move it, drag an edge to resize it.',
-    x: overrides.x ?? baseX + (step % 8) * NOTE_CASCADE_STEP.x,
-    y: overrides.y ?? baseY + (step % 8) * NOTE_CASCADE_STEP.y,
-    width: overrides.width ?? DEFAULT_NOTE_SIZE.width,
-    height: overrides.height ?? DEFAULT_NOTE_SIZE.height
-  }
+function toState(entry: ManagedNote): NoteState | null {
+  const note = requireRepository().get(entry.noteId)
+  return note ? { note, attachment: entry.attachment } : null
+}
+
+/**
+ * Force the window's real Win32 rectangle back to the stored geometry.
+ *
+ * Re-parenting into the desktop changes the window's Win32 styles (WS_POPUP -> WS_CHILD,
+ * plus the extended styles), and Windows re-computes the non-client frame while doing so:
+ * the window comes back a few pixels wider than it was created. Because the stored size is
+ * read back from Win32, that nudge would otherwise be written to disk and grow the note on
+ * every open/close cycle. Re-applying the stored rectangle here makes the round-trip stable.
+ */
+function reassertBounds(entry: ManagedNote): void {
+  const note = requireRepository().get(entry.noteId)
+  if (!note) return
+  const scale = activeScaleFactor()
+  setBoundsNative(
+    hwndOf(entry),
+    Math.round(note.x * scale),
+    Math.round(note.y * scale),
+    Math.round(note.width * scale),
+    Math.round(note.height * scale)
+  )
+}
+
+/** Push the current note data to its renderer. */
+function pushState(entry: ManagedNote): void {
+  if (entry.window.isDestroyed()) return
+  const state = toState(entry)
+  if (state) entry.window.webContents.send('note:state', state)
+}
+
+/**
+ * Open a desktop window for a note that already exists in the registry.
+ *
+ * Loading a note into memory and showing it on the desktop are deliberately separate; this
+ * is the "show it" half, used by the temporary development controls (and, later, by
+ * startup restoration).
+ */
+function openWindowFor(note: PersistedNote): void {
+  if (windows.has(note.id)) return
 
   const window = new BrowserWindow({
     width: note.width,
@@ -142,23 +206,25 @@ export function createNote(overrides: Partial<NoteData> = {}): NoteData {
 
   window.setMenu(null)
 
-  const entry: ManagedNote = { note, window, attachment: null, resize: null }
-  notes.set(note.id, entry)
+  const entry: ManagedNote = { noteId: note.id, window, attachment: null, resize: null }
+  windows.set(note.id, entry)
 
   window.once('ready-to-show', () => {
     if (window.isDestroyed()) return
     // Move the window into the Windows desktop layer, then reveal it without stealing
     // focus from whatever the user is doing.
     entry.attachment = attachToDesktop(hwndOf(entry))
+    reassertBounds(entry)
     syncFromNative(entry)
-    window.webContents.send('note:state', toState(entry))
+    pushState(entry)
     window.showInactive()
     console.log(`[medieval-sticky-notes] ${note.id} attachment:`, entry.attachment)
   })
 
   window.on('closed', () => {
-    notes.delete(note.id)
-    console.log(`[medieval-sticky-notes] closed ${note.id} (${notes.size} note(s) left)`)
+    windows.delete(note.id)
+    console.log(`[medieval-sticky-notes] closed window for ${note.id} (${windows.size} open)`)
+    notifyChanged()
   })
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
@@ -167,35 +233,126 @@ export function createNote(overrides: Partial<NoteData> = {}): NoteData {
   } else {
     void window.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
 
-  return note
+/**
+ * Create a brand-new note: register it, write it to disk, and show it on the desktop.
+ *
+ * New notes cascade down-right from the top-left work-area anchor so consecutive notes
+ * never stack exactly on top of each other.
+ */
+export function createNote(options: { title?: string; content?: string } = {}): NoteMeta {
+  const repo = requireRepository()
+  const area = screen.getPrimaryDisplay().workArea
+  const step = cascadeIndex++
+  const baseX = Math.round(area.x + area.width * 0.2)
+  const baseY = Math.round(area.y + area.height * 0.2)
+
+  const note = repo.create({
+    title: options.title ?? `Parchment ${step + 1}`,
+    content: docFromText(options.content ?? DEFAULT_NOTE_TEXT),
+    x: baseX + (step % 8) * NOTE_CASCADE_STEP.x,
+    y: baseY + (step % 8) * NOTE_CASCADE_STEP.y,
+    width: DEFAULT_NOTE_SIZE.width,
+    height: DEFAULT_NOTE_SIZE.height
+  })
+
+  openWindowFor(note)
+  notifyChanged()
+  return metaFor(note)
+}
+
+/** Show an already-stored note on the desktop again. Returns null for an unknown id. */
+export function openNote(id: string): NoteMeta | null {
+  const note = requireRepository().get(id)
+  if (!note) return null
+  openWindowFor(note)
+  notifyChanged()
+  return metaFor(note)
 }
 
 /** The note id that owns a given window, or null when the window is not a note. */
 export function noteIdForWindow(window: BrowserWindow | null): string | null {
-  return findEntryByWindow(window)?.note.id ?? null
+  return findEntryByWindow(window)?.noteId ?? null
 }
 
 /** Full renderer state for a note (its data plus its desktop-attachment result). */
 export function getState(noteId: string): NoteState | null {
-  const entry = notes.get(noteId)
+  const entry = windows.get(noteId)
   return entry ? toState(entry) : null
 }
 
-/** Close a single note. Other notes are unaffected. */
+/** Metadata for one note, including whether it is currently on the desktop. */
+export function noteMeta(noteId: string): NoteMeta | null {
+  const note = repository?.get(noteId)
+  return note ? metaFor(note) : null
+}
+
+/** Metadata for every known note, open or not. */
+export function listNotes(): NoteMeta[] {
+  return repository ? repository.all().map(metaFor) : []
+}
+
+/**
+ * Close a note's window only.
+ *
+ * The note file and its registry entry are kept, so the note can be reopened later: that
+ * is the difference between closing and deleting.
+ */
 export function closeNote(noteId: string): void {
-  const entry = notes.get(noteId)
+  // Make sure a move or resize done just before closing is not left pending.
+  if (repository) void repository.persist(noteId)
+
+  const entry = windows.get(noteId)
   if (!entry) return
   if (entry.window.isDestroyed()) {
-    notes.delete(noteId)
+    windows.delete(noteId)
+    notifyChanged()
     return
   }
   entry.window.close()
 }
 
+/** Close the window (if open) and then remove the note's file and registry entry. */
+export async function deleteNote(noteId: string): Promise<void> {
+  const entry = windows.get(noteId)
+  if (entry && !entry.window.isDestroyed()) entry.window.close()
+  windows.delete(noteId)
+  await requireRepository().remove(noteId)
+  notifyChanged()
+}
+
+/** Rename a note. A rename never changes its id, so it can never collide with another note. */
+export function renameNote(noteId: string, title: string): NoteMeta | null {
+  const next = requireRepository().update(noteId, { title })
+  if (!next) return null
+  const entry = windows.get(noteId)
+  if (entry && !entry.window.isDestroyed()) {
+    entry.window.setTitle(title)
+    pushState(entry)
+  }
+  notifyChanged()
+  return metaFor(next)
+}
+
+/** Change whether a later phase should show this note when the application starts. */
+export function setDisplayOnStartup(noteId: string, value: boolean): NoteMeta | null {
+  const next = requireRepository().update(noteId, { displayOnStartup: value })
+  if (!next) return null
+  const entry = windows.get(noteId)
+  if (entry && !entry.window.isDestroyed()) pushState(entry)
+  notifyChanged()
+  return metaFor(next)
+}
+
+/** Write every pending change. Used when the application is quitting. */
+export function flushPending(): Promise<void> {
+  return repository ? repository.flush() : Promise.resolve()
+}
+
 /** Move a note by a CSS-pixel delta. */
 export function moveNoteBy(noteId: string, dx: number, dy: number): void {
-  const entry = notes.get(noteId)
+  const entry = windows.get(noteId)
   if (!entry || entry.window.isDestroyed()) return
 
   const scale = activeScaleFactor()
@@ -207,9 +364,14 @@ export function moveNoteBy(noteId: string, dx: number, dy: number): void {
   syncFromNative(entry)
 }
 
+/** Validate an untrusted value coming over IPC as a resize direction. */
+export function isResizeDirection(value: unknown): value is ResizeDirection {
+  return typeof value === 'string' && (RESIZE_DIRECTIONS as readonly string[]).includes(value)
+}
+
 /** Capture the note's rectangle at the start of a resize drag. */
 export function beginResize(noteId: string, direction: ResizeDirection): void {
-  const entry = notes.get(noteId)
+  const entry = windows.get(noteId)
   if (!entry || entry.window.isDestroyed()) return
 
   const rect = getBoundsNative(hwndOf(entry))
@@ -229,7 +391,7 @@ export function applyResize(
   dx: number,
   dy: number
 ): void {
-  const entry = notes.get(noteId)
+  const entry = windows.get(noteId)
   if (!entry || entry.window.isDestroyed()) return
 
   const session = entry.resize
@@ -264,11 +426,11 @@ export function applyResize(
 
 /** Finish a resize drag. */
 export function endResize(noteId: string): void {
-  const entry = notes.get(noteId)
+  const entry = windows.get(noteId)
   if (entry) entry.resize = null
 }
 
-/** Number of currently open notes. */
+/** Number of note windows currently open. */
 export function noteCount(): number {
-  return notes.size
+  return windows.size
 }

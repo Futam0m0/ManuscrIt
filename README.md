@@ -5,11 +5,13 @@ notes directly on the desktop** — living with the desktop itself, sitting *beh
 ordinary application windows, and still fully **interactive** (clickable, draggable,
 closable).
 
-> **Status: Phase 2 — multi-note window foundation.**
-> The prototype now manages **several independent note windows at once**, each with its
-> own id, size, position and desktop attachment, plus **custom resizing**. It is still
-> intentionally **not** a dashboard, a note database, or an always-on-top sticky-note
-> app — note data lives in memory only and is not persisted yet.
+> **Status: Phase 3 — local JSON storage and autosave.**
+> Notes are now **persisted to disk** as one JSON file per note, under the user's
+> Documents folder, and are **saved automatically** as they are created, renamed, moved,
+> resized or re-preferenced. They survive a restart and are restored into memory without
+> needing an internet connection, a database server, an account or any cloud service. It
+> is still intentionally **not** a dashboard, a searchable collection or an always-on-top
+> sticky-note app, and saved notes are **not** yet displayed automatically at startup.
 
 ---
 
@@ -49,6 +51,40 @@ and the known limitations, and for the reproducible test procedure and results.
 
 See [`PHASE2_REPORT.md`](./PHASE2_REPORT.md) for the architecture, the resize and IPC
 design, the recorded manual test results and the known limitations.
+
+---
+
+## What Phase 3 adds
+
+1. **Local persistence, one file per note.** Every note is stored as its own JSON file at
+   `Documents/Medieval Sticky Notes/Notes/<id>.note.json`. The folder structure
+   (`Notes/`, `Settings/preferences.json`, `Backups/`) is created automatically from
+   Electron's `app.getPath('documents')` — **no hard-coded user name or absolute path**,
+   and no database, account or network connection.
+2. **Stable UUID identities.** Ids are UUIDs and are also the file names, so renaming a
+   note can never change its identity or overwrite another note.
+3. **A versioned note model** (`PersistedNote`) with `schemaVersion` and a TipTap-compatible
+   document body, so the future rich-text editor reads today's files without a migration.
+   An empty note is a valid empty document; new notes default to `displayOnStartup: true`.
+4. **Autosave.** Creating a note, editing its title or content, moving, resizing and
+   toggling its startup preference are all persisted automatically. Frequent changes are
+   **debounced** (nothing is written per mouse movement) and **serialised**, so a slower
+   write can never overwrite a newer position with stale data. Pending changes are flushed
+   on quit.
+5. **Atomic, corruption-tolerant writes.** Every write goes to a sibling temporary file,
+   is flushed, then renamed over the target, so a reader always sees a complete file.
+   A corrupt, unreadable or unsupported note is **reported and skipped** — it never stops
+   the other notes from loading, and its file is never silently discarded.
+6. **Close and delete are distinct.** Closing a note only closes its window: its file and
+   its in-memory entry survive, so it can be reopened. Deleting a note removes both,
+   only after an explicit confirmation.
+7. **Loading is not displaying.** At startup every saved note is validated and loaded into
+   memory, but **no desktop window is opened** for it. Automatic startup display is a
+   later phase; for now saved notes are reached through the temporary development panel.
+
+See [`PHASE3_REPORT.md`](./PHASE3_REPORT.md) for the storage architecture, the JSON schema,
+the autosave and atomic-write design, the IPC surface, error handling and the recorded
+test results.
 
 ---
 
@@ -104,7 +140,7 @@ npm start
 | `npm run build` | Type-check, then build main + preload + renderer into `out/` |
 | `npm start` | Preview the built app (`electron-vite preview`) |
 | `npm run typecheck` | TypeScript checks for the main/preload and renderer projects |
-| `npm test` | Unit tests for the pure resize geometry (`src/shared/resize.test.mjs`) |
+| `npm test` | Unit tests: resize geometry, the persisted-note model, the atomic note store and the autosave write queue (`src/**/*.test.mjs`) |
 | `npm run probe` | Standalone investigation of the Windows desktop shell hierarchy (no Electron needed) |
 | `npm run dist` | Build and package a Windows installer with `electron-builder` |
 
@@ -122,6 +158,26 @@ clamp, confirms the notes are still interactive and still behind normal windows,
 closes them one at a time. See [`PHASE2_REPORT.md`](./PHASE2_REPORT.md) for the recorded
 run.
 
+## Verifying Phase 3 on Windows
+
+The Phase 3 manual test plan is replayed by a self-contained harness that launches the
+**real built application** and drives it through the **same preload bridge the UI uses**,
+then verifies the JSON that actually landed on disk (so it cannot pass merely because the
+app *claims* it saved):
+
+```powershell
+npm run build
+node scripts/verify-phase3.mjs
+```
+
+It creates three notes, checks that three separate files appear, moves and resizes one,
+closes and reopens it, restarts the app, confirms all three are loaded into memory but
+**none are displayed**, renames one and checks `updatedAt`, corrupts one file and checks
+the others still load, deletes one and checks only that file is removed, and fires 40
+rapid position updates to prove the latest position wins. It cleans up the notes it
+created and writes a transcript to `scripts/phase3-results.txt`. See
+[`PHASE3_REPORT.md`](./PHASE3_REPORT.md) for the recorded run.
+
 ---
 
 ## Project layout
@@ -131,25 +187,36 @@ src/
   main/
     index.ts                     # Electron main process: IPC registration + lifetime
     windows/
-      noteManager.ts             # note lifecycle: create / move / resize / close
+      noteManager.ts             # note window lifecycle: create / move / resize / close
       desktopIntegration.ts      # ALL Windows desktop-layer code lives here
+    storage/
+      noteStore.ts               # atomic per-note JSON files inside the storage folder
+      noteRepository.ts          # in-memory registry + debounced autosave
+      writeQueue.ts              # debounced, serialised write queue (no imports)
   preload/
-    index.ts                     # contextBridge API (the only renderer<->main bridge)
+    index.ts                     # contextBridge API (noteApi + devApi) - the only bridge
   renderer/
     index.html                   # CSP + root element
     src/
       main.tsx                   # React entry point
       App.tsx
-      components/NoteWindow.tsx  # the parchment note: drag, resize, create, close
-      styles/note.css            # aged-parchment visual design + resize handles
+      components/
+        NoteWindow.tsx           # the parchment note: drag, resize, rename, close
+        DevPanel.tsx             # temporary Phase 3 development controls
+      styles/
+        note.css                 # aged-parchment visual design + resize handles
+        dev.css                  # development-panel styling
       types/global.d.ts          # renderer-side types for the preload API
   shared/
-    notes.ts                     # note model, size limits, resize directions
+    notes.ts                     # note model, size limits, resize directions, IPC types
+    noteFile.ts                  # the persisted note format + document helpers (no imports)
+    noteFile.test.mjs            # unit tests for the persisted note format
     resize.ts                    # pure resize geometry (main + renderer)
     resize.test.mjs              # unit tests for resize.ts
 scripts/
   probe-desktop.cjs              # Windows hierarchy investigation tool
   verify-phase2.ps1              # automated replay of the Phase 2 manual test plan
+  verify-phase3.mjs              # automated replay of the Phase 3 manual test plan (CDP)
 ```
 
 Everything that touches the Windows shell is isolated in
@@ -198,30 +265,74 @@ it still receives mouse input.
 
 ---
 
+## Storage, autosave and the note files
+
+Everything the app persists lives in one folder inside the user's **Documents** directory,
+resolved at runtime through Electron's `app.getPath('documents')`:
+
+```
+Documents/Medieval Sticky Notes/
+├── Notes/                 one <id>.note.json per note
+├── Settings/
+│   └── preferences.json   application preferences
+└── Backups/               reserved for a later phase
+```
+
+The storage layer ( [`noteStore.ts`](./src/main/storage/noteStore.ts),
+[`noteRepository.ts`](./src/main/storage/noteRepository.ts),
+[`writeQueue.ts`](./src/main/storage/writeQueue.ts) ) is deliberately isolated from
+Electron: the caller passes the base directory, so the whole layer is exercised by plain
+Node tests. Only `note:*` built-ins and type-only imports are used inside it.
+
+- **One file per note.** `PersistedNote` ( [`noteFile.ts`](./src/shared/noteFile.ts) )
+  carries `id`, `schemaVersion`, `title`, `content`, `x`, `y`, `width`, `height`,
+  `displayOnStartup`, `createdAt` and `updatedAt`. Ids are UUIDs and double as file names,
+  so a rename never touches identity.
+- **Autosave.** [`noteRepository.ts`](./src/main/storage/noteRepository.ts) is the single
+  source of truth for every note (open or not). Changes go through a **debounced** write
+  queue, so a drag or resize writes once the gesture settles rather than once per mouse
+  movement, and writes for one note are **serialised** — the write reads the note *at write
+  time*, so an older snapshot can never land after a newer one.
+- **Atomic writes.** [`noteStore.ts`](./src/main/storage/noteStore.ts) writes to a sibling
+  temporary file, flushes it, then `rename`s it over the target (atomic on NTFS), cleaning
+  the temporary file up on failure.
+- **Loading is not displaying.** At startup the notes folder is scanned and every valid
+  note is loaded into memory, but **no window is opened for it** — automatic startup
+  display is a later phase.
+
+See [`PHASE3_REPORT.md`](./PHASE3_REPORT.md) for the full design and the recorded results.
+
+---
+
 ## Design (temporary)
 
 Warm aged-paper background, darker worn edges, dark-brown serif text, and a soft drop
 shadow. Phase 2 adds subtle resize handles that fade in while the pointer is over a note
 (with matching resize cursors), plus a small `+` (new note) and `×` (close) control in
-the header. The full medieval artwork is a later phase.
+the header. Phase 3 adds an **editable title** and a small **startup** toggle in the
+header, and a separate **development-control panel** (a normal window, not a desktop
+note) with buttons to create, close, reopen, list and delete notes. The full medieval
+artwork is a later phase.
 
 ---
 
 ## Note windows, resizing and IPC
 
-- [`noteManager.ts`](./src/main/windows/noteManager.ts) owns a `Map<noteId, ManagedNote>`.
-  It creates one `BrowserWindow` per note (`frame: false`, `transparent: true`,
-  `resizable: false`), attaches it to the desktop layer on `ready-to-show`, and keeps the
-  in-memory `NoteData` in sync with the real Win32 rectangle after every move or resize.
+- [`noteManager.ts`](./src/main/windows/noteManager.ts) owns a `Map<noteId, ManagedNote>`
+  of **open windows**. A `BrowserWindow` per note (`frame: false`, `transparent: true`,
+  `resizable: false`) is created on demand, attached to the desktop layer on
+  `ready-to-show`, and kept in sync with the real Win32 rectangle after every move or
+  resize. The note's *data* lives in the repository, so **closing** a note only closes its
+  window (its file and its entry survive) while **deleting** one removes both.
 - **Dragging** is done by the renderer reporting pointer deltas (`moveBy`); the main
-  process applies them natively.
+  process applies them natively and records the new position in the repository.
 - **Resizing** is custom, because native Electron resizing is unreliable on transparent,
   frameless windows that have been re-parented into the desktop layer. On
   `resizeStart` the main process captures the window rectangle; each `resizeMove` sends
   the **total** pointer movement since the drag began, and the new rectangle is computed
   from that captured origin with [`computeResizedBounds()`](./src/shared/resize.ts) and
   clamped to the shared min/max limits before being applied through `SetWindowPos`.
-- **IPC security.** The renderer never supplies a note id. The main process resolves the
+- **IPC security.** A note window never supplies a note id. The main process resolves the
   note from `BrowserWindow.fromWebContents(event.sender)`, so a note can only ever affect
   itself, and every payload is validated (finite numbers, known resize direction).
 
@@ -237,10 +348,16 @@ The renderer follows Electron's security recommendations:
 - a restrictive Content-Security-Policy in `index.html`
 - `setWindowOpenHandler` denies new windows; `will-navigate` is prevented
 - IPC payloads are validated in the main process (`isFiniteNumber`, `isResizeDirection`)
-  and the calling note is derived from the sender, never from renderer input
-- the only renderer→main surface is the small `noteApi` bridge in the preload script
-  (`getState`, `close`, `moveBy`, `resizeStart`, `resizeMove`, `resizeEnd`, `createNote`,
-  `onState`)
+  and a *note window* is derived from the sender, never from renderer input
+- **file access is confined to the storage folder.** All reading and writing happens in
+  the main process through [`noteStore.ts`](./src/main/storage/noteStore.ts); the renderer
+  can only ever name a note by **id**, and every id is validated against the note-id rules
+  (`isSafeNoteId`) before it reaches the filesystem. **React can never supply a path.**
+- the renderer→main surface is two small preload bridges:
+  - `noteApi` (used by a note window): `getState`, `close`, `moveBy`, `resizeStart`,
+    `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `createNote`, `onState`
+  - `devApi` (used only by the temporary development panel): `createNote`, `listNotes`,
+    `openNote`, `closeNote`, `deleteNote`, `getPaths`, `getReports`, `flush`
 
 The app requests no unnecessary permissions and does not touch Explorer processes,
 shell hooks, or `alwaysOnTop`.
@@ -260,9 +377,13 @@ shell hooks, or `alwaysOnTop`.
   are not officially documented and can change between Windows builds.
 - **A note that is "on the desktop" is behind normal windows by design.** To interact
   with it you first show the desktop (e.g. `Win+D` or minimize windows).
-- **No persistence.** Notes live in memory only and are recreated on each launch.
-- **The `+` new-note control is a temporary development aid**, not the future dashboard.
+- **Saved notes are not displayed automatically at startup yet.** All saved notes are
+  loaded into memory, but automatic startup display belongs to a later phase; until then
+  they are opened through the temporary development panel.
+- **The `+` new-note control and the development panel are temporary aids**, not the
+  future dashboard.
 - **Resizing is clamped** to 180×140 … 900×700 CSS pixels (`NOTE_LIMITS`).
+- **`Backups/` is created but empty.** Backups, migration and repair are later phases.
 
 ---
 
