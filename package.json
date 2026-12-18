@@ -1,7 +1,7 @@
 {
   "name": "medieval-sticky-notes",
   "version": "0.1.0",
-  "description": "Medieval Sticky Notes - Phase 1 prototype. Frameless parchment notes rendered on the Windows desktop layer (behind desktop icons and normal application windows).",
+  "description": "Medieval Sticky Notes - Phase 2 prototype. Multiple frameless parchment notes rendered on the Windows desktop layer (behind desktop icons and normal application windows), with custom resizing.",
   "author": "Futam0m0",
   "license": "MIT",
   "private": true,
@@ -13,6 +13,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/shared/resize.test.mjs",
     "probe": "node scripts/probe-desktop.cjs",
     "dist": "npm run build && electron-builder --win"
   },

@@ -437,3 +437,64 @@ export function moveByNative(nativeHandle: Buffer, dx: number, dy: number): void
 
   api.SetWindowPos(hwnd, null, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 }
+
+/** Screen-space rectangle, in physical pixels, as reported by Win32. */
+export interface NativeBounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * Read a window's real rectangle straight from Win32.
+ *
+ * Used as the authoritative source during a resize drag and to keep the in-memory
+ * note model in sync, since the note lives in the desktop layer and Electron's own
+ * cached bounds are not reliable for a `Progman` child.
+ *
+ * @param nativeHandle buffer returned by `BrowserWindow.getNativeWindowHandle()`
+ */
+export function getBoundsNative(nativeHandle: Buffer): NativeBounds | null {
+  if (!isSupported()) return null
+  const api = loadWin32()
+  const hwnd = bufferToHwnd(nativeHandle)
+
+  const rect = { left: 0, top: 0, right: 0, bottom: 0 }
+  if (!api.GetWindowRect(hwnd, rect)) return null
+  return rect
+}
+
+/**
+ * Set a window's position and size in screen-space physical pixels.
+ *
+ * Like {@link moveByNative}, the coordinates are converted to the parent's client
+ * space first, because a desktop-layer note is a child of `Progman` and
+ * `SetWindowPos` interprets `X`/`Y` relative to the parent.
+ *
+ * @param nativeHandle buffer returned by `BrowserWindow.getNativeWindowHandle()`
+ */
+export function setBoundsNative(
+  nativeHandle: Buffer,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): void {
+  if (!isSupported()) return
+  const api = loadWin32()
+  const hwnd = bufferToHwnd(nativeHandle)
+
+  let px = Math.round(x)
+  let py = Math.round(y)
+
+  const parent = api.GetParent(hwnd)
+  if (!isNull(parent)) {
+    const point = { x: px, y: py }
+    api.ScreenToClient(parent, point)
+    px = point.x
+    py = point.y
+  }
+
+  api.SetWindowPos(hwnd, null, px, py, Math.round(width), Math.round(height), SWP_NOZORDER | SWP_NOACTIVATE)
+}

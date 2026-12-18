@@ -1,18 +1,15 @@
-import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, ipcMain, Menu, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import {
-  attachToDesktop,
-  moveByNative,
-  type DesktopAttachment
-} from './windows/desktopIntegration'
-
-const NOTE_WIDTH = 320
-const NOTE_HEIGHT = 240
-
-let noteWindow: BrowserWindow | null = null
-let attachment: DesktopAttachment | null = null
-/** Physical pixels per CSS pixel for the display hosting the note (for dragging). */
-let scaleFactor = 1
+  applyResize,
+  beginResize,
+  closeNote,
+  createNote,
+  endResize,
+  getState,
+  isResizeDirection,
+  moveNoteBy,
+  noteIdForWindow
+} from './windows/noteManager'
 
 function hardenWebContents(): void {
   // Follow Electron's security checklist: the renderer must never navigate away or
@@ -23,90 +20,78 @@ function hardenWebContents(): void {
   })
 }
 
-function createNoteWindow(): void {
-  const display = screen.getPrimaryDisplay()
-  const { x, y, width, height } = display.workArea
-  scaleFactor = display.scaleFactor
+/**
+ * Resolve which note sent an IPC message. The note is looked up from the sender's
+ * window, so a renderer can only ever affect its own note - it never supplies an id.
+ */
+function noteIdForEvent(event: IpcMainEvent | IpcMainInvokeEvent): string | null {
+  return noteIdForWindow(BrowserWindow.fromWebContents(event.sender))
+}
 
-  const win = new BrowserWindow({
-    width: NOTE_WIDTH,
-    height: NOTE_HEIGHT,
-    x: Math.round(x + width * 0.2),
-    y: Math.round(y + height * 0.2),
-    frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
-    hasShadow: false,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    show: false,
-    title: 'Medieval Sticky Note',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false
-    }
-  })
-
-  win.setMenu(null)
-
-  win.once('ready-to-show', () => {
-    if (win.isDestroyed()) return
-    // Move the window into the Windows desktop layer, then reveal it without
-    // stealing focus from whatever the user is doing.
-    attachment = attachToDesktop(Buffer.from(win.getNativeWindowHandle()))
-    win.webContents.send('note:attachment', attachment)
-    win.showInactive()
-    console.log('[medieval-sticky-notes] desktop attachment:', attachment)
-  })
-
-  win.on('closed', () => {
-    noteWindow = null
-  })
-
-  noteWindow = win
-
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devServerUrl) {
-    void win.loadURL(devServerUrl)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
 }
 
 function registerIpc(): void {
-  ipcMain.on('note:close', () => {
-    noteWindow?.close()
+  ipcMain.handle('note:get-state', (event) => {
+    const noteId = noteIdForEvent(event)
+    return noteId ? getState(noteId) : null
   })
 
-  ipcMain.on('note:move-by', (_event, delta: { dx: number; dy: number }) => {
-    if (!noteWindow || noteWindow.isDestroyed()) return
-    // Renderer deltas are CSS pixels; Win32 works in physical pixels.
-    const dx = Math.round(delta.dx * scaleFactor)
-    const dy = Math.round(delta.dy * scaleFactor)
-    if (dx === 0 && dy === 0) return
-    moveByNative(Buffer.from(noteWindow.getNativeWindowHandle()), dx, dy)
+  ipcMain.on('note:close', (event) => {
+    const noteId = noteIdForEvent(event)
+    if (noteId) closeNote(noteId)
   })
 
-  ipcMain.handle('note:get-attachment', () => attachment)
+  ipcMain.on('note:move-by', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    const { dx, dy } = payload as { dx?: unknown; dy?: unknown }
+    if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return
+    moveNoteBy(noteId, dx, dy)
+  })
+
+  ipcMain.on('note:resize-start', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    const { direction } = payload as { direction?: unknown }
+    if (!isResizeDirection(direction)) return
+    beginResize(noteId, direction)
+  })
+
+  ipcMain.on('note:resize-move', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    const { direction, dx, dy } = payload as { direction?: unknown; dx?: unknown; dy?: unknown }
+    if (!isResizeDirection(direction) || !isFiniteNumber(dx) || !isFiniteNumber(dy)) return
+    applyResize(noteId, direction, dx, dy)
+  })
+
+  ipcMain.on('note:resize-end', (event) => {
+    const noteId = noteIdForEvent(event)
+    if (noteId) endResize(noteId)
+  })
+
+  // Temporary Phase 2 development control: create an additional note for testing.
+  ipcMain.on('note:create', () => {
+    createNote()
+  })
 }
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   hardenWebContents()
   registerIpc()
-  createNoteWindow()
+  createNote()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createNoteWindow()
+    if (BrowserWindow.getAllWindows().length === 0) createNote()
   })
 })
 
+// Phase 2: closing the last note must NOT terminate the application. Listening for
+// this event overrides Electron's default "quit when every window is closed", so the
+// process stays resident and can keep managing the desktop layer.
 app.on('window-all-closed', () => {
-  app.quit()
+  console.log('[medieval-sticky-notes] all notes closed - staying resident')
 })

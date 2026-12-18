@@ -34,6 +34,10 @@ body {
 .note {
   position: relative;
   flex: 1;
+  /* allow the note to shrink to the window size instead of overflowing it, so the
+     padding stays consistent at the minimum dimensions */
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   border-radius: 4px;
@@ -74,6 +78,10 @@ body {
 }
 
 .note__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant: small-caps;
   letter-spacing: 0.06em;
   font-size: 15px;
@@ -81,6 +89,14 @@ body {
   color: #4a3218;
 }
 
+.note__header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note__action,
 .note__close {
   width: 22px;
   height: 22px;
@@ -93,6 +109,16 @@ body {
   cursor: pointer;
 }
 
+.note__action {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.note__action:hover {
+  background: rgba(120, 150, 90, 0.3);
+  color: #3f5a24;
+}
+
 .note__close:hover {
   background: rgba(180, 60, 40, 0.25);
   color: #7a2a1a;
@@ -100,6 +126,8 @@ body {
 
 .note__body {
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding: 10px 12px;
   font-size: 13.5px;
   line-height: 1.5;
@@ -114,7 +142,15 @@ body {
   margin: 0 0 8px;
 }
 
+.note__hint {
+  margin: 0;
+  font-size: 12px;
+  font-style: italic;
+  color: rgba(74, 50, 24, 0.7);
+}
+
 .note__footer {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -122,4 +158,98 @@ body {
   font-size: 10.5px;
   color: rgba(74, 50, 24, 0.75);
   border-top: 1px dashed rgba(122, 86, 45, 0.35);
+}
+
+.note__footer span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- resize handles -------------------------------------------------------- */
+/* Subtle marks that fade in while the pointer is over the note. They sit above the
+   worn-edge overlay (`.note::after`) and stop pointer events from starting a drag. */
+.note__handle {
+  position: absolute;
+  z-index: 3;
+  opacity: 0;
+  border-radius: 2px;
+  transition: opacity 0.15s ease;
+  touch-action: none;
+}
+
+.note:hover .note__handle {
+  opacity: 0.45;
+}
+
+.note__handle:hover {
+  opacity: 0.85;
+  background: rgba(122, 86, 45, 0.3);
+}
+
+.note__handle--n {
+  top: -2px;
+  left: 12px;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.note__handle--s {
+  bottom: -2px;
+  left: 12px;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.note__handle--w {
+  left: -2px;
+  top: 12px;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.note__handle--e {
+  right: -2px;
+  top: 12px;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.note__handle--nw,
+.note__handle--ne,
+.note__handle--sw,
+.note__handle--se {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  background: rgba(255, 248, 225, 0.35);
+}
+
+.note__handle--nw {
+  top: -3px;
+  left: -3px;
+  cursor: nwse-resize;
+}
+
+.note__handle--ne {
+  top: -3px;
+  right: -3px;
+  cursor: nesw-resize;
+}
+
+.note__handle--sw {
+  bottom: -3px;
+  left: -3px;
+  cursor: nesw-resize;
+}
+
+.note__handle--se {
+  bottom: -3px;
+  right: -3px;
+  cursor: nwse-resize;
 }
