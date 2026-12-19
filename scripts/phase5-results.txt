@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 5 verification harness (illuminated initials)
-date:        2026-12-19T11:42:37.993Z
+date:        2026-12-19T12:54:08.290Z
 platform:    Windows_NT 10.0.26300 (build Home)
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -8,7 +8,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the app reports its storage paths
   notes       C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
   notes already present before the test: 3
-  created id=note-74ff6bd8-d760-43ae-9dd5-26756ea1c394 320x240 @ 341,182
+  created id=note-1ba30768-1fa7-42e3-9623-160c76c29bc8 320x240 @ 341,182
 
 === Test 1: a brand-new note starts with the default illuminated initial ===
   [PASS] the toolbar has an illuminated-initial group
@@ -61,7 +61,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          style={"illuminatedInitials":{"mode":"off","treatment":"red-gold","size":"medium","face":"medievalsharp"}}
   [PASS] the text is still "Hear ye" on disk
   [PASS] a screenshot of mode "off" was captured
-         173761 bytes
+         173626 bytes
   [PASS] mode "note" draws exactly one initial, however long the note is
          count=1
   [PASS] and it is the note’s first letter
@@ -71,7 +71,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          style={"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"}}
   [PASS] changing the mode did not change the text on disk
   [PASS] a screenshot of mode "note" was captured
-         173719 bytes
+         173639 bytes
 
 === Test 4: the four colour treatments ===
   [PASS] the "Red and gold" treatment paints the letter and its rule
@@ -80,28 +80,28 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the "Red and gold" treatment is stored on the note, not in the text
          treatment=red-gold
   [PASS] a screenshot of "Red and gold" was captured
-         173719 bytes
+         173618 bytes
   [PASS] the "Blue and gold" treatment paints the letter and its rule
          colour=rgb(35, 69, 107) border=rgb(138, 106, 31)
   [PASS] the "Blue and gold" treatment left the text alone
   [PASS] the "Blue and gold" treatment is stored on the note, not in the text
          treatment=blue-gold
   [PASS] a screenshot of "Blue and gold" was captured
-         173760 bytes
+         173657 bytes
   [PASS] the "Green and gold" treatment paints the letter and its rule
          colour=rgb(47, 93, 58) border=rgb(138, 106, 31)
   [PASS] the "Green and gold" treatment left the text alone
   [PASS] the "Green and gold" treatment is stored on the note, not in the text
          treatment=green-gold
   [PASS] a screenshot of "Green and gold" was captured
-         173751 bytes
+         173651 bytes
   [PASS] the "Gold" treatment paints the letter and its rule
          colour=rgb(138, 106, 31) border=rgb(107, 79, 19)
   [PASS] the "Gold" treatment left the text alone
   [PASS] the "Gold" treatment is stored on the note, not in the text
          treatment=gold
   [PASS] a screenshot of "Gold" was captured
-         173700 bytes
+         173598 bytes
 
 === Test 5: the size presets and the decorative faces ===
   [PASS] the "small" size is applied and drawn larger than the body text
@@ -142,12 +142,12 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          style={"illuminatedInitials":{"mode":"note","treatment":"blue-gold","size":"large","face":"im-fell-english"},"inkColour":"#23456b"}
   [PASS] choosing an appearance never changed the text
   [PASS] a screenshot of the chosen appearance was captured
-         173069 bytes
+         172963 bytes
   [PASS] the note window is gone
   [PASS] the note file survived the close
 
 === Test 8: fixtures for notes written before and around this phase ===
-  fixtures: note-29c7e2ab-6442-41c1-bca2-711f97e2e461, note-4fa9076f-2be8-4e99-b9ee-e91e7fdd6d13, note-ef20207b-84ee-4ac9-bafd-8976df9b4077, note-2f1651c8-ea3e-4178-974e-41f9bd7fa374, note-a83095a9-4176-4466-84f9-f400fcf044b6
+  fixtures: note-b4f15228-2440-4ef5-8029-caf1ceb69c40, note-1a39bebb-feed-4e44-9efe-5bbb4e6a419c, note-eba57dc5-70a4-4f1b-acc8-34cd3be90c5e, note-3acf770e-557f-4892-b72d-4f079e3894cb, note-418f1b23-db3e-4eb3-8adc-bd7a8b79a1b8
 
 === Test 9: restart the application ===
   [PASS] every fixture was loaded into memory
@@ -175,7 +175,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the empty paragraph produced no broken decoration
   [PASS] the paragraph mode left the text alone
   [PASS] a screenshot of mode "paragraph" was captured
-         195618 bytes
+         195678 bytes
   [PASS] the list is still structurally valid TipTap JSON
          types=["doc","paragraph","text","bulletList","listItem"]
   [PASS] the paragraph mode is stored on the note

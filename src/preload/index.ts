@@ -8,11 +8,12 @@ import type {
   ResizeDirection
 } from '../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
+import type { LibraryNote } from '../shared/library'
 
 /**
  * The single, explicit bridge between the sandboxed renderer and the main process.
  *
- * Only these operations are exposed - no Node.js, no filesystem, no shell. There are two
+ * Only these operations are exposed - no Node.js, no filesystem, no shell. There are three
  * small surfaces:
  *
  *  - `noteApi`, used by a note window. Every message is resolved to the calling note in
@@ -20,6 +21,8 @@ import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
  *  - `devApi`, used only by the temporary development-control panel. It may name a note by
  *    id, but the main process validates that id against the note-id rules before it ever
  *    reaches the filesystem, and it can never supply a path.
+ *  - `libraryApi`, used by the dashboard (Phase 6B3). It may also name a note by id, with the
+ *    same validation, and it can only ever read note *summaries* back.
  */
 const noteApi = {
   /** Read this note's data and desktop-attachment state. */
@@ -99,7 +102,39 @@ const devApi = {
   flush: (): Promise<void> => ipcRenderer.invoke('dev:flush')
 }
 
-const bridge = { noteApi, devApi }
+/**
+ * The library surface (Phase 6B2), used by the dashboard.
+ *
+ * Like `devApi` it names a note by id, because the dashboard lists notes that have no window;
+ * unlike `devApi` it can only ever *read* summaries, and the one destructive operation asks
+ * the user through a native dialog in the main process. Note documents, file paths and the
+ * registry itself are not reachable from here.
+ */
+const libraryApi = {
+  /** The notes whose title or text contains `query`; a blank query lists the whole library. */
+  list: (query: string): Promise<LibraryNote[]> => ipcRenderer.invoke('notes:list', { query }),
+  /** Create a note and open it, returning enough for the caller to follow it. */
+  create: (): Promise<NoteMeta> => ipcRenderer.invoke('notes:create'),
+  /** Show a stored note on the desktop again. Null when the id is unusable or unknown. */
+  open: (id: string): Promise<NoteMeta | null> => ipcRenderer.invoke('notes:open', { id }),
+  /** Close a note's window only. Its data and its file are kept. */
+  close: (id: string): Promise<boolean> => ipcRenderer.invoke('notes:close', { id }),
+  /**
+   * Delete a note. The user is asked with a native confirmation dialog first, so there is no
+   * flag to pass: `cancelled` reports a declined prompt, `error` a failed deletion.
+   */
+  remove: (id: string): Promise<DeleteNoteResult> => ipcRenderer.invoke('notes:delete', { id }),
+  /** Subscribe to library changes. Returns the function that unsubscribes. */
+  onChanged: (listener: () => void): (() => void) => {
+    const wrapped = (): void => listener()
+    ipcRenderer.on('notes:changed', wrapped)
+    return () => {
+      ipcRenderer.removeListener('notes:changed', wrapped)
+    }
+  }
+}
+
+const bridge = { noteApi, devApi, libraryApi }
 
 const isContextIsolated =
   typeof process !== 'undefined' &&
@@ -108,6 +143,7 @@ const isContextIsolated =
 if (isContextIsolated) {
   contextBridge.exposeInMainWorld('noteApi', bridge.noteApi)
   contextBridge.exposeInMainWorld('devApi', bridge.devApi)
+  contextBridge.exposeInMainWorld('libraryApi', bridge.libraryApi)
 } else {
   Object.assign(window as unknown as typeof bridge, bridge)
 }

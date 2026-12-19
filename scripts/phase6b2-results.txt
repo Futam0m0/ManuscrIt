@@ -1,0 +1,152 @@
+Medieval Sticky Notes - Phase 6B2 verification harness (main-process library API)
+date:        2026-12-19T12:49:10.888Z
+platform:    Windows_NT 10.0.26300
+node:        v24.22.1
+electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
+
+=== Test 1: the library bridge is a small, explicit surface ===
+  [PASS] the preload bridge exposes libraryApi
+         typeof = object
+  [PASS] libraryApi exposes exactly the six library operations
+         ["close","create","list","onChanged","open","remove"]
+  [PASS] no raw Node/Electron API reaches the renderer
+         {"require":"undefined","process":"undefined","versions":"undefined"}
+  [PASS] libraryApi exposes no path, file or registry operation
+         []
+  notes folder: C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
+
+=== Test 2: listing the library ===
+  [PASS] list() resolves to an array
+         length=3
+  [PASS] every entry is a note summary plus an excerpt, and nothing else
+         ["meta","excerpt"]
+  [PASS] no note document or path crosses the IPC boundary
+  [PASS] the list is ordered newest first
+         2026-12-19T11:30:39.816Z | 2026-12-19T11:30:16.972Z | 2026-12-19T07:57:54.978Z
+
+=== Test 3: creating notes through the library API ===
+  created #1 id=note-39cca200-edae-4b0d-a152-91bf3dca3a0f title="Parchment 1" open=true
+  created #2 id=note-f1512748-d4d5-4484-b496-9f9ad06ae687 title="Parchment 2" open=true
+  created #3 id=note-4eed69c8-149f-4147-a352-86065754d182 title="Parchment 3" open=true
+  [PASS] three notes were created
+         note-39cca200-edae-4b0d-a152-91bf3dca3a0f, note-f1512748-d4d5-4484-b496-9f9ad06ae687, note-4eed69c8-149f-4147-a352-86065754d182
+  [PASS] create() returns enough for the dashboard to follow the new note
+         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f","note-f1512748-d4d5-4484-b496-9f9ad06ae687","note-4eed69c8-149f-4147-a352-86065754d182"]
+  [PASS] each new note has its own file on disk
+         files=6 (was 3)
+  [PASS] a new note is shown on the desktop
+  [PASS] the new notes appear in the library
+  [PASS] the library is still ordered newest first
+  [PASS] a listed note reports whether it has a window
+
+=== Test 4: searching by title ===
+  [PASS] the note to rename has a window to rename it from
+  [PASS] a note is found by its title
+         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f"]
+  [PASS] the title search is case-insensitive
+         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f"]
+
+=== Test 5: searching content that lies past the end of the preview ===
+  [PASS] the note to edit has a window to edit it from
+  [PASS] a phrase past the end of the preview is still found
+         ["note-f1512748-d4d5-4484-b496-9f9ad06ae687"]
+  [PASS] the preview really does stop before the phrase (so the search went deeper)
+         excerpt="filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words…"
+  [PASS] the content search is case-insensitive too
+
+=== Test 6: an empty search lists everything, a miss lists nothing ===
+  [PASS] an empty query returns the whole library
+         6 notes
+  [PASS] a query that matches nothing returns an empty list
+         []
+  [PASS] a malformed query is treated as an empty one, not an error
+
+=== Test 7: closing a note closes only its window ===
+  [PASS] close() reports success
+         true
+  [PASS] the note window is gone
+  [PASS] the note file is still on disk
+  [PASS] closing changed nothing about the note
+  [PASS] the closed note is still in the library
+  [PASS] the closed note is reported as having no window
+
+=== Test 8: opening a note never creates a second window for it ===
+  [PASS] open() returns the note summary and marks it open
+         {"id":"note-f1512748-d4d5-4484-b496-9f9ad06ae687","title":"Parchment 2","x":377,"y":212,"width":320,"height":240,"displayOnStartup":true,"createdAt":"2026-12-19T12:49:12.013Z","updatedAt":"2026-12-19T12:49:14.281Z","open":true}
+  [PASS] the note is displayed again
+  [PASS] opening an already-open note does not open a second window
+         windows=1
+
+=== Test 9: invalid and unknown ids are refused safely ===
+  [PASS] id "../escape" is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] id "a/b" is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] id "" is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] id ".." is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] id "xxxxxxxxxxxxxxxxxxxxxxx is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] id "evil\\path" is refused by open/close/remove
+         {"deleted":false,"error":"not a valid note id"}
+  [PASS] opening an unknown note resolves to null
+         null
+  [PASS] closing an unknown note reports failure
+         false
+  [PASS] deleting an unknown note is refused without a dialog
+         {"deleted":false,"error":"no such note"}
+  [PASS] the refused requests deleted nothing
+
+=== Test 10: the library announces its changes ===
+  [PASS] creating a note notifies the library
+         notifications=1
+  [PASS] closing a note notifies the library
+         1 -> 2
+  [PASS] typing does not notify the library (no refresh on every keystroke)
+         2 -> 2
+  [PASS] the typed text is searchable straight away (the registry is the source of truth)
+  [PASS] unsubscribing stops the notifications
+         2 -> 2
+
+=== Test 11: cancelling the native confirmation keeps the note ===
+  [PASS] the native confirmation dialog appeared
+         dialog=SENT
+  [PASS] cancelling reports a cancellation, not an error
+         {"deleted":false,"cancelled":true}
+  [PASS] the cancelled note is still on disk
+  [PASS] no note was deleted by the cancelled request
+  [PASS] the cancelled note is still in the library
+
+=== Test 11b: pressing Enter keeps the note, because Keep note is the default ===
+  [PASS] the native confirmation dialog appeared
+         dialog=SENT
+  [PASS] pressing Enter keeps the note rather than deleting it
+         {"deleted":false,"cancelled":true}
+  [PASS] the note survived the default button
+  [PASS] nothing was deleted by the default button
+
+=== Test 12: explicitly clicking Delete note deletes only that note ===
+  [PASS] the native confirmation dialog appeared
+         dialog=CLICKED
+  [PASS] confirming deletes the note
+         {"deleted":true}
+  [PASS] only note-4eed69c8-149f-4147-a352-86065754d182.note.json was removed
+  [PASS] every other note file is untouched
+         files=6 (was 7)
+  [PASS] the deleted note left the library
+
+=== Test 13: the rest of the application is unchanged ===
+  [PASS] every devApi method is still present
+         closeNote,createNote,deleteNote,flush,getPaths,getReports,listNotes,openNote
+  [PASS] every noteApi method is still present
+         close,createNote,getState,moveBy,onState,rename,resizeEnd,resizeMove,resizeStart,setContent,setDisplayOnStartup,setInitials,setInk
+  [PASS] the existing dev:delete-note channel still validates ids and reports errors
+         {"deleted":false,"error":"no such note"}
+  [PASS] the harness left no note behind that it did not create
+
+=== Cleanup: remove the notes this harness created ===
+  [PASS] every note this harness created was removed again
+         files=3 (was 3 at the start)
+
+=== SUMMARY: 68 passed, 0 failed ===

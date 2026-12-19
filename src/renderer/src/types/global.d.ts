@@ -7,6 +7,7 @@ import type {
   ResizeDirection
 } from '../../../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
+import type { LibraryNote } from '../../../shared/library'
 
 /** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
 export interface NoteApi {
@@ -45,9 +46,28 @@ export interface DevApi {
   flush: () => Promise<void>
 }
 
+/**
+ * Shape of the `libraryApi` bridge, used by the dashboard (Phase 6B2).
+ *
+ * It names notes by id - the library includes notes that have no window - so every id is
+ * validated in the main process before it reaches the note manager, and only `LibraryNote`
+ * summaries are ever returned. Deletion takes no confirmation flag: the main process asks
+ * the user itself, so `remove` resolves to which of the three things happened.
+ */
+export interface LibraryApi {
+  list: (query: string) => Promise<LibraryNote[]>
+  create: () => Promise<NoteMeta>
+  open: (id: string) => Promise<NoteMeta | null>
+  close: (id: string) => Promise<boolean>
+  remove: (id: string) => Promise<DeleteNoteResult>
+  /** Subscribe to library changes; the returned function unsubscribes. */
+  onChanged: (listener: () => void) => () => void
+}
+
 declare global {
   interface Window {
     noteApi: NoteApi
     devApi: DevApi
+    libraryApi: LibraryApi
   }
 }

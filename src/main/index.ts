@@ -5,7 +5,8 @@ import {
   ipcMain,
   Menu,
   type IpcMainEvent,
-  type IpcMainInvokeEvent
+  type IpcMainInvokeEvent,
+  type MessageBoxOptions
 } from 'electron'
 import { join } from 'node:path'
 import {
@@ -18,10 +19,12 @@ import {
   flushPending,
   getState,
   isResizeDirection,
+  libraryNotes,
   listNotes,
   moveNoteBy,
   noteIdForWindow,
   noteMeta,
+  onNotesChanged,
   openNote,
   renameNote,
   setDisplayOnStartup,
@@ -32,7 +35,7 @@ import {
 } from './windows/noteManager'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
-import type { NotePaths } from '../shared/notes'
+import type { DeleteNoteResult, NotePaths } from '../shared/notes'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
 import { normalizeInk } from '../shared/richText'
@@ -40,6 +43,8 @@ import { normalizeInk } from '../shared/richText'
 /** Longest title we will store; the renderer input is clamped to the same length. */
 const MAX_TITLE_LENGTH = 120
 const FALLBACK_TITLE = 'Untitled parchment'
+/** Caption of the native dialog the user confirms a deletion in. */
+const DELETE_DIALOG_TITLE = 'Delete note'
 
 let repository: NoteRepository | null = null
 let store: NoteStore | null = null
@@ -167,6 +172,118 @@ function registerNoteIpc(): void {
     const noteId = noteIdForEvent(event)
     if (!noteId || !payload || typeof payload !== 'object') return
     setNoteInitials(noteId, normalizeInitials((payload as { initials?: unknown }).initials))
+  })
+}
+
+/** Read the note id out of an untrusted IPC payload, rejecting anything unusable. */
+function noteIdFrom(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null
+  const { id } = payload as { id?: unknown }
+  return isSafeNoteId(id) ? id : null
+}
+
+/**
+ * Tell every window that is *not* a note that the library changed.
+ *
+ * Note windows are skipped on purpose: they are sent their own `note:state` and have no
+ * library to refresh. Today the only such window is the development panel; from Phase 6B3
+ * the dashboard is the intended recipient. The message carries no payload - the dashboard
+ * re-reads the list through `notes:list` - so there is nothing here to validate or forge.
+ */
+function broadcastLibraryChanged(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) continue
+    if (noteIdForWindow(window)) continue
+    window.webContents.send('notes:changed')
+  }
+}
+
+/**
+ * The library API (Phase 6B2): the dashboard's view of every note in the registry.
+ *
+ * These channels name a note by id, exactly as the development controls do and for the same
+ * reason: the dashboard lists notes that have no window. The differences are deliberate -
+ * deletion is confirmed through Electron's native dialog rather than a caller-supplied flag,
+ * and only `LibraryNote` summaries ever cross back to the renderer, never note documents.
+ * No request can carry a path, and no id reaches the manager or the filesystem unvalidated.
+ */
+function registerLibraryIpc(): void {
+  ipcMain.handle('notes:list', (_event, payload: unknown) => {
+    const query =
+      payload && typeof payload === 'object' ? (payload as { query?: unknown }).query : undefined
+    // A query that is not a string is treated as "no query" rather than being rejected:
+    // an empty search box and a malformed one mean the same thing to the user.
+    return libraryNotes(typeof query === 'string' ? query : '')
+  })
+
+  ipcMain.handle('notes:create', () => createNote())
+
+  ipcMain.handle('notes:open', (_event, payload: unknown) => {
+    const id = noteIdFrom(payload)
+    // Null covers both "not a usable id" and "no such note": neither can be opened.
+    return id ? openNote(id) : null
+  })
+
+  ipcMain.handle('notes:close', (_event, payload: unknown) => {
+    const id = noteIdFrom(payload)
+    if (!id) return false
+    if (!noteMeta(id)) return false
+    // Closing only closes the window; the note and its file are kept, so it can be opened
+    // again. True means "this note has no window now", whether or not it had one before.
+    closeNote(id)
+    return true
+  })
+
+  ipcMain.handle('notes:delete', async (event, payload: unknown): Promise<DeleteNoteResult> => {
+    const id = noteIdFrom(payload)
+    if (!id) return { deleted: false, error: 'not a valid note id' }
+    const note = noteMeta(id)
+    if (!note) return { deleted: false, error: 'no such note' }
+
+    // Deletion is irreversible, so the user is asked with a real, modal Windows dialog
+    // rather than through a flag the caller could simply set. The default button is the
+    // safe one, so Enter keeps the note and the destructive button has to be chosen
+    // deliberately; Escape, the window close button and the "Keep note" button all cancel.
+    const options: MessageBoxOptions = {
+      type: 'warning',
+      noLink: true,
+      title: DELETE_DIALOG_TITLE,
+      message: `Delete "${note.title}"?`,
+      detail: 'The note and its file are permanently removed. This cannot be undone.',
+      buttons: ['Delete note', 'Keep note'],
+      defaultId: 1,
+      cancelId: 1
+    }
+
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const { response } =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options)
+
+    if (response !== 0) {
+      // Cancelling is a decision, not a failure: the note and its file are untouched, and
+      // the caller is told which of the two happened so it does not report an error.
+      return { deleted: false, cancelled: true }
+    }
+
+    try {
+      await deleteNote(id)
+      console.log(`[medieval-sticky-notes] deleted note ${id}`)
+      return { deleted: true }
+    } catch (error) {
+      const message = report(error)
+      console.error(`[medieval-sticky-notes] could not delete ${id}: ${message}`)
+      if (parent && !parent.isDestroyed()) {
+        void dialog.showMessageBox(parent, {
+          type: 'error',
+          title: 'Could not delete the note',
+          message: `The note file could not be removed.`,
+          detail: `${message}\n\nThe note has been kept in the registry so nothing is lost.`
+        })
+      }
+      return { deleted: false, error: message }
+    }
   })
 }
 
@@ -310,7 +427,14 @@ app.whenReady().then(async () => {
 
   registerNoteIpc()
   registerDevIpc()
+  registerLibraryIpc()
   openDevPanel()
+
+  // The dashboard is told that the library changed rather than being polled: the manager
+  // already announces every create/open/close/rename/delete, so one subscription here is
+  // enough. Typing does not announce anything (see `setNoteContent`), which is what keeps a
+  // refresh from arriving on every keystroke.
+  onNotesChanged(broadcastLibraryChanged)
 
   // Phase 3: saved notes are loaded *into memory* only. Displaying notes on startup is a
   // later phase, so no note windows are opened here - use the development panel to open

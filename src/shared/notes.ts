@@ -63,6 +63,14 @@ export interface DeleteNoteResult {
   deleted: boolean
   /** Present when the deletion failed, or when the request was rejected. */
   error?: string
+  /**
+   * True when the user was asked and chose to keep the note.
+   *
+   * Cancelling is a decision, not a failure, so it is reported separately from `error`:
+   * a caller that shows an error message must not shout at someone who simply changed
+   * their mind, and the note and its file are untouched either way.
+   */
+  cancelled?: boolean
 }
 
 /**

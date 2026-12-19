@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 3 verification harness
-date:        2026-12-19T11:45:26.439Z
+date:        2026-12-19T12:49:54.383Z
 platform:    Windows_NT 10.0.26300 (build Home)
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -22,25 +22,25 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   notes already present before the test: 3
 
 === Test 1: create three notes ===
-  created #1 id=note-25434547-13fc-40dc-b87b-ad6a2f41a6de title="Parchment 1" 320x240 @ 341,182
-  created #2 id=note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915 title="Parchment 2" 320x240 @ 377,212
-  created #3 id=note-7ccd12fb-987d-4369-a32e-13e960d09c89 title="Parchment 3" 320x240 @ 413,242
+  created #1 id=note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913 title="Parchment 1" 320x240 @ 341,182
+  created #2 id=note-5824314d-c5f2-479d-9da5-ed056e1f2f21 title="Parchment 2" 320x240 @ 377,212
+  created #3 id=note-bcd9fa96-4585-4d51-961c-dae867efa1d4 title="Parchment 3" 320x240 @ 413,242
   [PASS] three notes were created
   [PASS] every note has a stable unique id (UUID-based)
-         note-25434547-13fc-40dc-b87b-ad6a2f41a6de, note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915, note-7ccd12fb-987d-4369-a32e-13e960d09c89
-  [PASS] id "note-25434547-13fc-40dc-b87b-ad6a2f41a6de" is not derived from the note title
-  [PASS] id "note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915" is not derived from the note title
-  [PASS] id "note-7ccd12fb-987d-4369-a32e-13e960d09c89" is not derived from the note title
+         note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913, note-5824314d-c5f2-479d-9da5-ed056e1f2f21, note-bcd9fa96-4585-4d51-961c-dae867efa1d4
+  [PASS] id "note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913" is not derived from the note title
+  [PASS] id "note-5824314d-c5f2-479d-9da5-ed056e1f2f21" is not derived from the note title
+  [PASS] id "note-bcd9fa96-4585-4d51-961c-dae867efa1d4" is not derived from the note title
 
 === Test 2: one JSON file per note ===
-  [PASS] note-25434547-13fc-40dc-b87b-ad6a2f41a6de.note.json exists on disk
-  [PASS] note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915.note.json exists on disk
-  [PASS] note-7ccd12fb-987d-4369-a32e-13e960d09c89.note.json exists on disk
+  [PASS] note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913.note.json exists on disk
+  [PASS] note-5824314d-c5f2-479d-9da5-ed056e1f2f21.note.json exists on disk
+  [PASS] note-bcd9fa96-4585-4d51-961c-dae867efa1d4.note.json exists on disk
   [PASS] three separate files exist (not one shared file)
          files=6 (was 3)
-  note-25434547-13fc-40dc-b87b-ad6a2f41a6de.note.json:
+  note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913.note.json:
          {
-           "id": "note-25434547-13fc-40dc-b87b-ad6a2f41a6de",
+           "id": "note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913",
            "schemaVersion": 1,
            "title": "Parchment 1",
            "content": {
@@ -62,8 +62,8 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
            "width": 320,
            "height": 240,
            "displayOnStartup": true,
-           "createdAt": "2026-12-19T11:45:26.878Z",
-           "updatedAt": "2026-12-19T11:45:27.208Z",
+           "createdAt": "2026-12-19T12:49:54.838Z",
+           "updatedAt": "2026-12-19T12:49:55.175Z",
            "style": {
              "illuminatedInitials": {
                "mode": "note",
@@ -86,7 +86,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the moved position was written to the note file
          x 341 -> 401 (+60), y 182 -> 222 (+40)
   [PASS] the other notes did not move
-         (note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915 x=377)
+         (note-5824314d-c5f2-479d-9da5-ed056e1f2f21 x=377)
 
 === Test 4: resize a note and verify its dimensions are saved ===
   [PASS] the resized dimensions were written to the note file
@@ -112,9 +112,9 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   app stopped; starting a second instance
 
 === Test 8: all saved notes are loaded into memory ===
-  [PASS] note note-25434547-13fc-40dc-b87b-ad6a2f41a6de was restored into memory
-  [PASS] note note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915 was restored into memory
-  [PASS] note note-7ccd12fb-987d-4369-a32e-13e960d09c89 was restored into memory
+  [PASS] note note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913 was restored into memory
+  [PASS] note note-5824314d-c5f2-479d-9da5-ed056e1f2f21 was restored into memory
+  [PASS] note note-bcd9fa96-4585-4d51-961c-dae867efa1d4 was restored into memory
   [PASS] the restored note kept its saved position and size
          registry 401,222 320x240
 
@@ -127,11 +127,11 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 === Test 10: modifying a note advances its updatedAt timestamp ===
   [PASS] the note to edit is displayed
   [PASS] the new title was saved
-         title="Harness rename 1797680737840"
+         title="Harness rename 1797684605663"
   [PASS] updatedAt advanced
-         2026-12-19T11:45:29.519Z -> 2026-12-19T11:45:37.842Z
+         2026-12-19T12:49:57.465Z -> 2026-12-19T12:50:05.664Z
   [PASS] createdAt did not change
-         2026-12-19T11:45:26.878Z
+         2026-12-19T12:49:54.838Z
   [PASS] renaming did not change the note id (or its file name)
   [PASS] no save errors were reported
   [PASS] changing the startup preference is saved
@@ -140,9 +140,9 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 === Test 11: a corrupt note must not stop the other notes loading ===
   problems reported: [{"code":"invalid-json","file":"C:\\Users\\Thricey Leow\\Documents\\Medieval Sticky Notes\\Notes\\corrupt-harness.note.json","message":"not valid JSON: Expected ',' or '}' after property value in JSON at position 70 (line 1 column 71)"}]
   [PASS] the corrupt file is reported as invalid JSON
-  [PASS] note note-25434547-13fc-40dc-b87b-ad6a2f41a6de still loaded alongside the corrupt file
-  [PASS] note note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915 still loaded alongside the corrupt file
-  [PASS] note note-7ccd12fb-987d-4369-a32e-13e960d09c89 still loaded alongside the corrupt file
+  [PASS] note note-f8aa51d2-174f-4fdb-ba92-6a3a167bd913 still loaded alongside the corrupt file
+  [PASS] note note-5824314d-c5f2-479d-9da5-ed056e1f2f21 still loaded alongside the corrupt file
+  [PASS] note note-bcd9fa96-4585-4d51-961c-dae867efa1d4 still loaded alongside the corrupt file
   [PASS] the corrupt file was kept on disk (no data silently discarded)
 
 === Test 12: deleting removes only the intended file ===
@@ -153,7 +153,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the refused requests deleted nothing
   [PASS] the confirmed deletion succeeded
          result={"deleted":true}
-  [PASS] only note-a01de0f7-46ba-49bf-9a8a-a6efe23a0915.note.json was removed
+  [PASS] only note-5824314d-c5f2-479d-9da5-ed056e1f2f21.note.json was removed
   [PASS] every other note file is untouched
          files=5
   [PASS] the deleted note left the registry

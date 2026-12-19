@@ -38,6 +38,8 @@ import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFil
 import { DEFAULT_INITIALS, withInitials } from '../../shared/illuminatedInitials'
 import { withInk } from '../../shared/richText'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
+import type { LibraryNote } from '../../shared/library'
+import { listLibrary, searchLibrary } from '../library/noteLibrary'
 import type { NoteRepository } from '../storage/noteRepository'
 
 /** Text a brand-new note starts with, so a fresh parchment is not just blank paper. */
@@ -297,6 +299,23 @@ export function noteMeta(noteId: string): NoteMeta | null {
 /** Metadata for every known note, open or not. */
 export function listNotes(): NoteMeta[] {
   return repository ? repository.all().map(metaFor) : []
+}
+
+/**
+ * The library as the dashboard sees it: every note in the registry, each previewed and the
+ * whole set ordered newest first.
+ *
+ * Reads the repository, so a note that is only in memory is listed just like one that has a
+ * window - the dashboard shows the library, not the desktop. A blank query returns the whole
+ * library; anything else is matched case-insensitively against the title and the *full* note
+ * text (see `src/main/library/noteLibrary.ts`).
+ */
+export function libraryNotes(query: string): LibraryNote[] {
+  if (!repository) return []
+  const notes = repository.all()
+  return query.trim().length > 0
+    ? searchLibrary(notes, query, metaFor)
+    : listLibrary(notes, metaFor)
 }
 
 /**

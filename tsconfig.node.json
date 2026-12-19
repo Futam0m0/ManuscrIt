@@ -8,6 +8,16 @@
   ],
   "compilerOptions": {
     "composite": true,
-    "types": ["node"]
+    "types": ["node"],
+    // Main-process modules that a plain `node --test` file must be able to load (see
+    // `src/main/library/noteLibrary.ts`) import their neighbours with an explicit `.ts`
+    // extension, because Node's test runner resolves ES module specifiers literally and
+    // never guesses an extension. Every typecheck run passes `--noEmit`, which is what this
+    // option requires; the bundler (electron-vite) resolves both forms.
+    "allowImportingTsExtensions": true,
+    // `allowImportingTsExtensions` requires a project that emits no JavaScript, which this
+    // one already is (every typecheck run passes `--noEmit`). This mirrors `tsconfig.web.json`.
+    "declaration": true,
+    "emitDeclarationOnly": true
   }
 }

@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 4 verification harness
-date:        2026-12-19T11:41:44.201Z
+date:        2026-12-19T12:50:54.089Z
 platform:    Windows_NT 10.0.26300 (build Home)
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -8,7 +8,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the app reports its storage paths
   notes       C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
   notes already present before the test: 3
-  created id=note-3f86d55d-e200-447b-984b-4e27204b7e37 320x240 @ 341,182
+  created id=note-85bdf756-619c-49d1-92e6-cea308682ab8 320x240 @ 341,182
 
 === Test 1: the note window contains an editor and a formatting toolbar ===
   [PASS] the note renders a rich-text editor
