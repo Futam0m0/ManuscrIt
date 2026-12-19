@@ -26,6 +26,7 @@ import {
   renameNote,
   setDisplayOnStartup,
   setNoteContent,
+  setNoteInitials,
   setNoteInk,
   setNoteRepository
 } from './windows/noteManager'
@@ -33,6 +34,7 @@ import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteSto
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
 import type { NotePaths } from '../shared/notes'
 import { normalizeDoc } from '../shared/noteFile'
+import { normalizeInitials } from '../shared/illuminatedInitials'
 import { normalizeInk } from '../shared/richText'
 
 /** Longest title we will store; the renderer input is clamped to the same length. */
@@ -156,6 +158,15 @@ function registerNoteIpc(): void {
     const noteId = noteIdForEvent(event)
     if (!noteId || !payload || typeof payload !== 'object') return
     setNoteInk(noteId, normalizeInk((payload as { ink?: unknown }).ink))
+  })
+
+  // Phase 5: the illuminated initial. The settings are normalised field by field, so an
+  // unusable payload can never lose the rest of the note's choices - and, because the
+  // decoration is only ever a rendering, the document itself is not touched here.
+  ipcMain.on('note:set-initials', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    setNoteInitials(noteId, normalizeInitials((payload as { initials?: unknown }).initials))
   })
 }
 

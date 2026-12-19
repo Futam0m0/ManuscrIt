@@ -1,6 +1,6 @@
 import { EditorContent, useEditor } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
-import type { TipTapDoc } from '../../../shared/noteFile'
+import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
 import { createEditorExtensions } from './extensions'
 import { FormatToolbar } from './FormatToolbar'
 
@@ -16,6 +16,10 @@ import { FormatToolbar } from './FormatToolbar'
  * the user applies to a selection is stored as a mark on that text and is rendered inline,
  * so it wins over the inherited colour without the two ever being written to the same
  * place.
+ *
+ * The illuminated initial is a *rendering* on top of the text (see
+ * `./illuminatedInitials.ts`), driven by the note's settings rather than by the document,
+ * so changing it never touches a character.
  */
 
 interface NoteEditorProps {
@@ -23,13 +27,24 @@ interface NoteEditorProps {
   doc: TipTapDoc
   /** The note's whole-note default ink (`#rrggbb`). */
   inkColour: string
+  /** The note's illuminated-initial settings. */
+  initials: IlluminatedInitialsStyle
   /** Every document change, for the autosave queue. */
   onChange: (doc: TipTapDoc) => void
   /** A new whole-note default ink. */
   onInkChange: (ink: string) => void
+  /** New illuminated-initial settings. */
+  onInitialsChange: (initials: IlluminatedInitialsStyle) => void
 }
 
-export function NoteEditor({ doc, inkColour, onChange, onInkChange }: NoteEditorProps) {
+export function NoteEditor({
+  doc,
+  inkColour,
+  initials,
+  onChange,
+  onInkChange,
+  onInitialsChange
+}: NoteEditorProps) {
   // Read once. Re-feeding a document the renderer itself produced would throw the caret
   // away on every move and resize.
   const openingDoc = useRef(doc)
@@ -40,8 +55,13 @@ export function NoteEditor({ doc, inkColour, onChange, onInkChange }: NoteEditor
     notifyChange.current = onChange
   }, [onChange])
 
+  // The decoration plugin reads the settings through this ref, so they can change without
+  // the editor being rebuilt.
+  const initialsRef = useRef(initials)
+  initialsRef.current = initials
+
   const editor = useEditor({
-    extensions: createEditorExtensions(),
+    extensions: createEditorExtensions({ getInitials: () => initialsRef.current }),
     content: openingDoc.current,
     // Create the instance after the first paint rather than during render.
     immediatelyRender: false,
@@ -56,10 +76,27 @@ export function NoteEditor({ doc, inkColour, onChange, onInkChange }: NoteEditor
     }
   })
 
+  // Redraw the initial when the settings change. Compared by value, because the settings
+  // object is rebuilt on every render of the note window (and a resize re-renders often).
+  const applied = useRef('')
+  useEffect(() => {
+    if (!editor) return
+    const wanted = JSON.stringify(initials)
+    if (wanted === applied.current) return
+    applied.current = wanted
+    editor.commands.refreshIlluminatedInitials()
+  }, [editor, initials])
+
   return (
     <div className="note-editor" style={{ color: inkColour }}>
       {editor ? (
-        <FormatToolbar editor={editor} inkColour={inkColour} onInkChange={onInkChange} />
+        <FormatToolbar
+          editor={editor}
+          inkColour={inkColour}
+          initials={initials}
+          onInkChange={onInkChange}
+          onInitialsChange={onInitialsChange}
+        />
       ) : null}
       <EditorContent className="note-editor__scroll" editor={editor} />
     </div>

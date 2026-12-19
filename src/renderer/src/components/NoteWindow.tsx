@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { RESIZE_DIRECTIONS, type NoteState, type ResizeDirection } from '../../../shared/notes'
-import type { TipTapDoc } from '../../../shared/noteFile'
+import { initialsFromStyle } from '../../../shared/illuminatedInitials'
+import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
 import { inkFromStyle } from '../../../shared/richText'
 import { NoteEditor } from '../editor/NoteEditor'
 
@@ -30,6 +31,11 @@ export default function NoteWindow() {
    * echo a note state back on every edit, so the choice is kept here until the next push.
    */
   const [inkChoice, setInkChoice] = useState<string | null>(null)
+  /**
+   * The illuminated-initial settings the user has just chosen, for the same reason: the
+   * choice is stored on the note but no state is echoed back for every edit.
+   */
+  const [initialsChoice, setInitialsChoice] = useState<IlluminatedInitialsStyle | null>(null)
 
   const dragOrigin = useRef<{ x: number; y: number } | null>(null)
   const resizeOrigin = useRef<{
@@ -181,6 +187,15 @@ export default function NoteWindow() {
     window.noteApi.setInk(ink)
   }, [])
 
+  /**
+   * Likewise the illuminated initial: it is stored on the note (`style.illuminatedInitials`)
+   * and only ever changes how the first letter is drawn, never the text itself.
+   */
+  const handleInitialsChange = useCallback((next: IlluminatedInitialsStyle) => {
+    setInitialsChoice(next)
+    window.noteApi.setInitials(next)
+  }, [])
+
   const attachment = state?.attachment ?? null
   const statusLabel = attachment
     ? attachment.attached
@@ -246,8 +261,10 @@ export default function NoteWindow() {
             <NoteEditor
               doc={state.note.content}
               inkColour={inkChoice ?? inkFromStyle(state.note.style)}
+              initials={initialsChoice ?? initialsFromStyle(state.note.style)}
               onChange={handleContentChange}
               onInkChange={handleInkChange}
+              onInitialsChange={handleInitialsChange}
             />
           ) : (
             <p className="note__hint">Summoning the parchment...</p>

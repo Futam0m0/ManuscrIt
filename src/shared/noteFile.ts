@@ -33,18 +33,47 @@ export interface TipTapDoc extends TipTapNode {
   type: 'doc'
 }
 
+/** Which letters are decorated: none, the note's first, or the first of every paragraph. */
+export type InitialsMode = 'off' | 'note' | 'paragraph'
+
+/** A manuscript colour treatment for the decorative initial. */
+export type InitialsTreatment = 'red-gold' | 'blue-gold' | 'green-gold' | 'gold'
+
+/** A size preset for the decorative initial. */
+export type InitialsSize = 'small' | 'medium' | 'large'
+
+/** A bundled decorative face for the initial; the id is also a `NOTE_FONTS` id. */
+export type InitialsFace = 'medievalsharp' | 'im-fell-english' | 'cormorant-garamond'
+
+/**
+ * The illuminated-initial settings of one note.
+ *
+ * Stored on the note, never in the document: the decorative letter is a *rendering* of a
+ * character the user typed, so no part of this shape ever rewrites the text.
+ */
+export interface IlluminatedInitialsStyle {
+  mode: InitialsMode
+  treatment: InitialsTreatment
+  size: InitialsSize
+  face: InitialsFace
+}
+
 /**
  * Reserved customization fields.
  *
  * They are persisted so that files written today stay readable once the paper / ink /
- * font pickers exist, but Phase 3 has no UI for them and never writes them.
+ * font pickers exist.
+ *
+ * `illuminatedInitials` was reserved as a boolean in Phase 3 and Phase 4 (nothing ever
+ * wrote it). It now holds the full settings object, and the boolean is still accepted so
+ * that a file written in the meantime keeps its meaning: `false` says "no initial".
  */
 export interface NoteStyle {
   paperMaterial?: string
   paperEdge?: string
   fontFamily?: string
   inkColour?: string
-  illuminatedInitials?: boolean
+  illuminatedInitials?: IlluminatedInitialsStyle | boolean
   pinned?: boolean
 }
 

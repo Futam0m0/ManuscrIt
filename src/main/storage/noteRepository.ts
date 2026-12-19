@@ -24,6 +24,7 @@ import {
   applyNotePatch,
   createNoteRecord,
   type NotePatch,
+  type NoteStyle,
   type PersistedNote,
   type TipTapDoc
 } from '../../shared/noteFile'
@@ -51,6 +52,12 @@ export interface NewNoteInit {
   width?: number
   height?: number
   displayOnStartup?: boolean
+  /**
+   * Reserved customization fields to store with a *new* note (the illuminated-initial
+   * settings are seeded this way). Updates go through {@link NoteRepository.update}, and a
+   * note without a style is perfectly valid - every reader falls back to the defaults.
+   */
+  style?: NoteStyle
 }
 
 export interface NoteRepository {
@@ -132,6 +139,7 @@ export function createNoteRepository(
       width: initValues.width,
       height: initValues.height,
       displayOnStartup: initValues.displayOnStartup,
+      style: initValues.style,
       now: now()
     })
     notes.set(note.id, note)

@@ -35,6 +35,7 @@ import {
   type ResizeDirection
 } from '../../shared/notes'
 import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFile'
+import { DEFAULT_INITIALS, withInitials } from '../../shared/illuminatedInitials'
 import { withInk } from '../../shared/richText'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
 import type { NoteRepository } from '../storage/noteRepository'
@@ -255,7 +256,11 @@ export function createNote(options: { title?: string; content?: string } = {}): 
     x: baseX + (step % 8) * NOTE_CASCADE_STEP.x,
     y: baseY + (step % 8) * NOTE_CASCADE_STEP.y,
     width: DEFAULT_NOTE_SIZE.width,
-    height: DEFAULT_NOTE_SIZE.height
+    height: DEFAULT_NOTE_SIZE.height,
+    // A brand-new note starts with the illuminated initial already on - "first letter of
+    // note" - so the manuscript look is the default the user meets, and it is stored with
+    // the note so the choice survives a restart.
+    style: withInitials(undefined, DEFAULT_INITIALS)
   })
 
   openWindowFor(note)
@@ -369,6 +374,21 @@ export function setNoteInk(noteId: string, ink: string): void {
   const current = repo.get(noteId)
   if (!current) return
   repo.update(noteId, { style: withInk(current.style, ink) })
+  notifyChanged()
+}
+
+/**
+ * Change a note's illuminated-initial settings.
+ *
+ * Only `style.illuminatedInitials` moves. The decoration is drawn by the editor from these
+ * settings, so the document - and every character in it - is left untouched; a note that
+ * has never been configured simply keeps the defaults.
+ */
+export function setNoteInitials(noteId: string, initials: unknown): void {
+  const repo = requireRepository()
+  const current = repo.get(noteId)
+  if (!current) return
+  repo.update(noteId, { style: withInitials(current.style, initials) })
   notifyChanged()
 }
 

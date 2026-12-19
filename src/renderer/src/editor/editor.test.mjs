@@ -14,6 +14,7 @@
  */
 import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { JSDOM } from 'jsdom'
 
 // --- a browser, just enough of one -----------------------------------------
@@ -77,6 +78,14 @@ const {
   normalizeDoc,
   textFromDoc
 } = await import('../../../shared/noteFile.ts')
+const {
+  DEFAULT_INITIALS,
+  INITIALS_FACES,
+  INITIALS_SIZES,
+  INITIALS_TREATMENTS,
+  initialsClasses,
+  initialsFromStyle
+} = await import('../../../shared/illuminatedInitials.ts')
 
 const EB_GARAMOND = fontById('eb-garamond').stack
 const VERMILION = inkById('vermilion').hex
@@ -589,4 +598,345 @@ test('a document with no content at all is repaired into a usable empty paragrap
   const repaired = normalizeDoc({ type: 'doc' })
   assert.deepEqual(repaired, createEmptyDoc())
   assert.equal(textFromDoc(editorWith(repaired).getJSON()), '')
+})
+
+/* --- illuminated initials --------------------------------------------------- */
+/*
+ * The initial is a ProseMirror *decoration*: it wraps the character the user typed in a
+ * `<span>` at render time and never enters the document. The tests below therefore always
+ * check two things at once - what the view draws, and that the JSON is untouched.
+ */
+
+/** An editor whose initial settings can be changed while it is alive. */
+function editorWithInitials(content, initials = DEFAULT_INITIALS) {
+  const settings = { current: initials }
+  const editor = new Editor({
+    extensions: createEditorExtensions({ getInitials: () => settings.current }),
+    content: content ?? createEmptyDoc()
+  })
+  editors.push(editor)
+  return { editor, settings }
+}
+
+/** Every illuminated initial the view is actually drawing, in document order. */
+function initialsIn(editor) {
+  return [...editor.view.dom.querySelectorAll('.illuminated-initial')].map((span) => ({
+    letter: span.getAttribute('data-initial'),
+    classes: span.className,
+    text: span.textContent
+  }))
+}
+
+/** The plain text of the rendered note, decorations and all. */
+function renderedText(editor) {
+  return editor.view.dom.textContent
+}
+
+test('the first letter of the note is drawn as an illuminated initial', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye, hear ye'))
+  const initials = initialsIn(editor)
+
+  assert.equal(initials.length, 1)
+  assert.equal(initials[0].letter, 'H')
+  assert.equal(initials[0].text, 'H', 'the span holds the letter itself, nothing else')
+  assert.ok(initials[0].classes.includes('illuminated-initial--red-gold'))
+  assert.ok(initials[0].classes.includes('illuminated-initial--medium'))
+  assert.ok(initials[0].classes.includes('illuminated-initial--medievalsharp'))
+})
+
+test('the initial is a rendering: the stored document is exactly what was typed', () => {
+  const typed = docFromText('Hear ye, hear ye')
+  const { editor } = editorWithInitials(typed)
+
+  assert.deepEqual(json(editor.getJSON()), json(typed), 'the JSON carries no decoration')
+  assert.equal(textFromDoc(editor.getJSON()), 'Hear ye, hear ye')
+  const paragraph = editor.getJSON().content[0]
+  assert.equal(paragraph.content.length, 1, 'no extra text node was inserted')
+  assert.equal(paragraph.content[0].marks, undefined, 'no formatting mark was inserted')
+  assert.equal(renderedText(editor), 'Hear ye, hear ye', 'the rendered text reads as typed')
+})
+
+test('mode "off" draws no initial at all', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'), { ...DEFAULT_INITIALS, mode: 'off' })
+  assert.deepEqual(initialsIn(editor), [])
+  assert.equal(textFromDoc(editor.getJSON()), 'Hear ye')
+})
+
+test('mode "paragraph" draws one initial per paragraph', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye\nAnother line'), {
+    ...DEFAULT_INITIALS,
+    mode: 'paragraph'
+  })
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H', 'A']
+  )
+})
+
+test('an empty first paragraph draws nothing, and the initial lands in the first real one', () => {
+  const { editor } = editorWithInitials(docFromText('\nHear ye'))
+  const initials = initialsIn(editor)
+
+  assert.equal(initials.length, 1)
+  assert.equal(initials[0].letter, 'H')
+  assert.equal(textFromDoc(editor.getJSON()), '\nHear ye')
+})
+
+test('a note of blank paragraphs draws nothing and does not break', () => {
+  const { editor } = editorWithInitials({
+    type: 'doc',
+    content: [
+      { type: 'paragraph' },
+      { type: 'paragraph', content: [{ type: 'text', text: '   ' }] },
+      { type: 'paragraph' }
+    ]
+  })
+  assert.deepEqual(initialsIn(editor), [])
+})
+
+test('a note beginning with a list gets its initial inside the first list item', () => {
+  const { editor } = editorWithInitials(createEmptyDoc())
+  editor.commands.toggleBulletList()
+  editor.commands.insertContent('oats')
+  editor.commands.splitListItem('listItem')
+  editor.commands.insertContent('ale')
+
+  const initials = initialsIn(editor)
+  assert.deepEqual(
+    initials.map((initial) => initial.letter),
+    ['o'],
+    'the first letter of the note is the first letter of the list'
+  )
+  assert.ok(initials[0].classes.includes('illuminated-initial'))
+
+  // The list is still valid TipTap JSON, and it still reads as the user typed it.
+  const list = editor.getJSON().content[0]
+  assert.equal(list.type, 'bulletList')
+  assert.deepEqual(itemsOf(list), ['oats', 'ale'])
+  assert.equal(editor.view.dom.textContent, 'oatsale')
+})
+
+test('every list item gets its own initial in the per-paragraph mode', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'), {
+    ...DEFAULT_INITIALS,
+    mode: 'paragraph'
+  })
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+  editor.commands.splitBlock()
+  editor.commands.insertContent('oats')
+  editor.commands.toggleBulletList()
+  editor.commands.splitListItem('listItem')
+  editor.commands.insertContent('ale')
+
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H', 'o', 'a']
+  )
+  const list = editor.getJSON().content[1]
+  assert.equal(list.type, 'bulletList')
+  assert.deepEqual(itemsOf(list), ['oats', 'ale'])
+})
+
+test('the caret can be placed after the initial, and typing there is ordinary typing', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.setTextSelection(2) // immediately after the decorated "H"
+  editor.commands.insertContent('i')
+
+  assert.equal(textFromDoc(editor.getJSON()), 'Hiear ye')
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H'],
+    'the initial is still the first letter'
+  )
+})
+
+test('the caret can be placed before the initial, and typing there is ordinary typing', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.setTextSelection(1) // immediately before the decorated "H"
+  editor.commands.insertContent('O')
+
+  assert.equal(textFromDoc(editor.getJSON()), 'OHear ye')
+  assert.equal(initialsIn(editor)[0].letter, 'O', 'the initial follows the new first letter')
+})
+
+test('editing the first character moves the initial to the new one', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.setTextSelection({ from: 1, to: 2 })
+  editor.commands.insertContent('W')
+
+  assert.equal(textFromDoc(editor.getJSON()), 'Wear ye')
+  assert.equal(initialsIn(editor)[0].letter, 'W')
+})
+
+test('deleting the first character moves the initial to the next one', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.deleteRange({ from: 1, to: 2 })
+
+  assert.equal(textFromDoc(editor.getJSON()), 'ear ye')
+  assert.equal(initialsIn(editor)[0].letter, 'e')
+})
+
+test('deleting the whole note leaves no decoration behind', () => {
+  const { editor } = editorWithInitials(docFromText('H'))
+  editor.commands.deleteRange({ from: 1, to: 2 })
+
+  assert.equal(textFromDoc(editor.getJSON()), '')
+  assert.deepEqual(initialsIn(editor), [])
+})
+
+test('changing the appearance redraws the initial without touching the text', () => {
+  const typed = docFromText('Hear ye, hear ye')
+  const { editor, settings } = editorWithInitials(typed)
+
+  settings.current = {
+    mode: 'note',
+    treatment: 'blue-gold',
+    size: 'large',
+    face: 'im-fell-english'
+  }
+  editor.commands.refreshIlluminatedInitials()
+
+  const initials = initialsIn(editor)
+  assert.equal(initials.length, 1)
+  assert.ok(initials[0].classes.includes('illuminated-initial--blue-gold'))
+  assert.ok(initials[0].classes.includes('illuminated-initial--large'))
+  assert.ok(initials[0].classes.includes('illuminated-initial--im-fell-english'))
+  assert.deepEqual(json(editor.getJSON()), json(typed), 'the document did not move')
+})
+
+test('changing the mode only changes what is drawn', () => {
+  const typed = docFromText('Hear ye\nAnother line')
+  const { editor, settings } = editorWithInitials(typed)
+
+  settings.current = { ...DEFAULT_INITIALS, mode: 'paragraph' }
+  editor.commands.refreshIlluminatedInitials()
+  assert.equal(initialsIn(editor).length, 2)
+
+  settings.current = { ...DEFAULT_INITIALS, mode: 'off' }
+  editor.commands.refreshIlluminatedInitials()
+  assert.deepEqual(initialsIn(editor), [])
+
+  settings.current = DEFAULT_INITIALS
+  editor.commands.refreshIlluminatedInitials()
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H']
+  )
+
+  assert.deepEqual(json(editor.getJSON()), json(typed), 'the text never changed')
+})
+
+test('bold, italic and a colour can still be applied to the initial', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.setTextSelection({ from: 1, to: 2 })
+  editor.commands.toggleBold()
+  editor.commands.toggleItalic()
+  editor.commands.setColor(VERMILION)
+
+  // Formatting the first letter is ordinary formatting: the paragraph's text is split into
+  // a marked first run and an unmarked remainder, exactly as it would be without Phase 5.
+  const runs = editor.getJSON().content[0].content
+  assert.equal(runs.length, 2)
+  assert.equal(runs[0].text, 'H')
+  assert.deepEqual(markTypes(runs[0]), ['bold', 'italic', 'textStyle'])
+  assert.equal(textStyleAttrs(runs[0]).color, VERMILION)
+  assert.equal(runs[1].text, 'ear ye')
+  assert.equal(runs[1].marks, undefined)
+  assert.equal(renderedText(editor), 'Hear ye', 'the text itself never moved')
+  assert.equal(initialsIn(editor)[0].letter, 'H', 'and the initial is still drawn')
+})
+
+test('formatting elsewhere in the note leaves the initial in place', () => {
+  const { editor } = editorWithInitials(docFromText('Hear ye'))
+  editor.commands.setTextSelection({ from: 6, to: 8 }) // "ye"
+  editor.commands.toggleBold()
+
+  const paragraph = editor.getJSON().content[0]
+  assert.equal(paragraph.content.length, 2, 'the run of text was split by the mark')
+  assert.deepEqual(markTypes(paragraph.content[1]), ['bold'])
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H']
+  )
+  assert.equal(renderedText(editor), 'Hear ye')
+})
+
+test('a rich note with every Phase 4 feature still saves and reopens unchanged', () => {
+  // The Phase 4 round-trip document, opened with the initial switched on.
+  const saved = richlyFormattedDoc().getJSON()
+  const { editor } = editorWithInitials(saved, { ...DEFAULT_INITIALS, mode: 'paragraph' })
+
+  assert.equal(initialsIn(editor).length, 3, 'the paragraph, and the two list items')
+  assert.deepEqual(json(editor.getJSON()), json(saved), 'the saved document is identical')
+  assert.equal(renderedText(editor), 'Hear yeoatsale')
+})
+
+test('a note written before Phase 5 opens with the default initial', () => {
+  const stored = { inkColour: '#23456b', paperMaterial: 'parchment' }
+  const { editor } = editorWithInitials(docFromText('Hear ye'), initialsFromStyle(stored))
+
+  assert.deepEqual(
+    initialsIn(editor).map((initial) => initial.letter),
+    ['H']
+  )
+  assert.equal(initialsIn(editor)[0].classes.includes('illuminated-initial--red-gold'), true)
+})
+
+test('two editors keep their own initial settings, independently', () => {
+  const first = editorWithInitials(docFromText('Hear ye'), {
+    ...DEFAULT_INITIALS,
+    treatment: 'green-gold',
+    size: 'small'
+  })
+  const second = editorWithInitials(docFromText('Hear ye'), {
+    ...DEFAULT_INITIALS,
+    mode: 'off'
+  })
+
+  assert.ok(initialsIn(first.editor)[0].classes.includes('illuminated-initial--green-gold'))
+  assert.ok(initialsIn(first.editor)[0].classes.includes('illuminated-initial--small'))
+  assert.deepEqual(initialsIn(second.editor), [])
+})
+
+test('the classes the editor draws are the ones the stylesheet paints', async () => {
+  const css = await readFile(new URL('../styles/editor.css', import.meta.url), 'utf8')
+
+  assert.ok(css.includes('.illuminated-initial {'), 'the base rule exists')
+  for (const treatment of INITIALS_TREATMENTS) {
+    assert.ok(
+      css.includes(`.illuminated-initial--${treatment.id}`),
+      `${treatment.id} is painted by the stylesheet`
+    )
+    assert.ok(
+      css.toLowerCase().includes(treatment.colour.toLowerCase()),
+      `${treatment.id}'s colour is in the stylesheet`
+    )
+    assert.ok(
+      css.toLowerCase().includes(treatment.accent.toLowerCase()),
+      `${treatment.id}'s accent is in the stylesheet`
+    )
+  }
+  for (const size of INITIALS_SIZES) {
+    assert.ok(css.includes(`.illuminated-initial--${size.id}`), `${size.id} is painted`)
+  }
+  for (const face of INITIALS_FACES) {
+    assert.ok(css.includes(`.illuminated-initial--${face.id}`), `${face.id} is painted`)
+  }
+
+  // And what the vocabulary tells the editor to draw really is what the stylesheet names.
+  for (const treatment of INITIALS_TREATMENTS) {
+    for (const size of INITIALS_SIZES) {
+      for (const face of INITIALS_FACES) {
+        const classes = initialsClasses({
+          mode: 'note',
+          treatment: treatment.id,
+          size: size.id,
+          face: face.id
+        })
+        for (const name of classes.split(' ')) {
+          assert.ok(css.includes(`.${name}`), `${name} is painted by the stylesheet`)
+        }
+      }
+    }
+  }
 })

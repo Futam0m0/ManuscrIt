@@ -128,11 +128,16 @@ body {
  * The body holds the rich-text editor. It no longer drags the window: the heading is the
  * only drag handle now, so a click meant for the text or the formatting bar can never
  * move the note. The editor scrolls internally (`editor.css`), so this stays clipped.
+ *
+ * "clip" rather than "hidden": an `overflow: hidden` box is still *programmatically*
+ * scrollable, so focusing the editable area could scroll this one and carry the formatting
+ * bar out from under the pointer that is about to press it. Clipping takes that possibility
+ * away - only the editor's own scroll container ever moves.
  */
 .note__body {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   gap: 6px;

@@ -2,6 +2,18 @@
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
   "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*"],
   "compilerOptions": {
-    "composite": true
+    "composite": true,
+    // The editor modules under `src/renderer/src/editor` import each other and the shared
+    // modules with an explicit `.ts` extension, so that Node's test runner - which resolves
+    // ES module specifiers literally and never guesses an extension - can load them for the
+    // head-less editor tests. Every typecheck invocation passes `--noEmit`, which is what
+    // this option requires; no output is ever emitted from this project.
+    "allowImportingTsExtensions": true,
+    // `allowImportingTsExtensions` requires a project that emits no JavaScript, which this
+    // one already is (every typecheck run passes `--noEmit`). Declaring a declaration-only
+    // project is how that is expressed while `composite` - needed by the project references
+    // in the root `tsconfig.json` - is switched on.
+    "declaration": true,
+    "emitDeclarationOnly": true
   }
 }

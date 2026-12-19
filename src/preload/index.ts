@@ -7,7 +7,7 @@ import type {
   NoteState,
   ResizeDirection
 } from '../shared/notes'
-import type { TipTapDoc } from '../shared/noteFile'
+import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
 
 /**
  * The single, explicit bridge between the sandboxed renderer and the main process.
@@ -60,6 +60,13 @@ const noteApi = {
   /** Change the whole-note default ink, leaving individual text colours alone. */
   setInk: (ink: string): void => {
     ipcRenderer.send('note:set-ink', { ink })
+  },
+  /**
+   * Change the note's illuminated-initial settings. These only describe how the first
+   * letter is *drawn*; the document's text is never part of the payload.
+   */
+  setInitials: (initials: IlluminatedInitialsStyle): void => {
+    ipcRenderer.send('note:set-initials', { initials })
   },
   /** Temporary Phase 2 development control: create another note. */
   createNote: (): void => {

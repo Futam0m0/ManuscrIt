@@ -10,3 +10,6 @@ dist/
 
 # Chromium profile used by scripts/verify-phase4.mjs
 .electron-userdata-phase4/
+
+# Chromium profile used by scripts/verify-phase5.mjs
+.electron-userdata-phase5/

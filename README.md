@@ -5,17 +5,25 @@ notes directly on the desktop** — living with the desktop itself, sitting *beh
 ordinary application windows, and still fully **interactive** (clickable, draggable,
 closable).
 
-> **Status: Phase 4 — rich-text editing.**
+> **Status: Phase 5 — illuminated initials.**
 > Each parchment note now holds a **rich-text editor**. Text can be typed and formatted
 > (bold, italic, underline, strikethrough, bullet and numbered lists), given one of four
 > bundled manuscript fonts, and inked in one of eight manuscript colours — either as the
 > note's whole-note ink or on a single selection. The document is stored as **structured
 > TipTap JSON** (never HTML) by the same debounced autosave queue that saves positions,
-> so formatting survives closing, reopening and restarting the application. Everything
-> remains local: no internet connection, database server, account, cloud service or paid
-> extension is involved. It is still intentionally **not** a dashboard, a searchable
-> collection or an always-on-top sticky-note app, and saved notes are **not** yet
-> displayed automatically at startup.
+> so formatting survives closing, reopening and restarting the application.
+>
+> A note can now open with a genuine **illuminated initial** — the decorated first letter
+> of a medieval manuscript — in **four colour treatments** (red and gold, blue and gold,
+> green and gold, gold), three sizes and three decorative manuscript faces, either on the
+> **first letter of the note**, on the **first letter of every paragraph**, or switched
+> **off**. The letter itself is never replaced: it stays ordinary editable text, and the
+> decoration is drawn over it at render time and stored as a per-note setting.
+>
+> Everything remains local: no internet connection, database server, account, cloud
+> service or paid extension is involved. It is still intentionally **not** a dashboard, a
+> searchable collection or an always-on-top sticky-note app, and saved notes are **not**
+> yet displayed automatically at startup.
 
 ---
 
@@ -130,6 +138,50 @@ results.
 
 ---
 
+## What Phase 5 adds
+
+1. **An illuminated initial in every note.** The first letter of the note — or the first
+   letter of every paragraph — can be decorated like a medieval manuscript's illuminated
+   capital, in **three modes**: *None*, *First letter of note* (the default) and *First
+   letter of each paragraph*. Each note carries its own setting, so two notes on the same
+   desktop can open with different initials.
+2. **Four manuscript colour treatments.** Red and gold, blue and gold, green and gold, and
+   gold. Every colour comes from the ink palette the app already ships, so an initial can
+   never drift away from the rest of the note's colours.
+3. **Appearance controls.** Three sizes (*Small*, *Medium*, *Large*) and three decorative
+   faces taken from the fonts the app already bundles — MedievalSharp, IM Fell English and
+   Cormorant Garamond. The result is a hand-worked manuscript capital: a restrained
+   enlargement with a fine burnished rule and a parchment ground, not a modern oversized
+   drop-cap.
+4. **The letter stays ordinary text — this is the heart of the phase.** The initial is a
+   **ProseMirror decoration**: the letter the user typed is wrapped in a `<span>` at render
+   time only. Nothing is inserted, replaced, duplicated or rewritten, and **no HTML or
+   special character is ever stored**. The caret still goes before and after it, it can be
+   selected, deleted, bolded or re-coloured, and the JSON on disk is byte-for-byte what it
+   would have been without the feature.
+5. **It follows the text by itself.** The decoration is recomputed from the document on
+   every change, so retyping the first character, inserting a paragraph above it or turning
+   the opening paragraph into a list moves the initial with the text. A note that begins
+   with a list gets its initial inside the list's **first item**, not on an assumed opening
+   paragraph, and an empty paragraph produces **no** decoration rather than a broken one.
+6. **Stored on the note, in the existing field.** The configuration lives in the reserved
+   `style.illuminatedInitials` field of the same `Notes/<id>.note.json` file, written by the
+   same debounced autosave queue and atomic writer Phase 3 introduced — **no second storage
+   system and no schema-version change**. A missing or damaged value safely falls back to the
+   defaults, a note written by Phase 3/4 still opens, and its reserved boolean `false` is
+   still read as "no initial".
+7. **A compact control in the existing toolbar.** The mode select, a live preview of the
+   chosen letter, and (while a decorative mode is on) the treatment, size and face controls
+   sit in one small group in the formatting bar, styled to the parchment and showing the
+   current choice. The control cannot start a window drag, and the bar scrolls rather than
+   squeezing the writing area in a short note.
+
+See [`PHASE5_REPORT.md`](./PHASE5_REPORT.md) for the decoration design, the settings,
+defaults and fallbacks, the persistence and backwards-compatibility details, and the
+recorded test results.
+
+---
+
 ## Tech stack
 
 | Layer | Choice |
@@ -184,7 +236,7 @@ npm start
 | `npm run build` | Type-check, then build main + preload + renderer into `out/` |
 | `npm start` | Preview the built app (`electron-vite preview`) |
 | `npm run typecheck` | TypeScript checks for the main/preload and renderer projects |
-| `npm test` | Unit tests: resize geometry, the persisted-note model, the rich-text vocabulary, the atomic note store, the autosave write queue and the TipTap editor (`src/**/*.test.mjs`) |
+| `npm test` | Unit tests: resize geometry, the persisted-note model, the rich-text vocabulary, the illuminated-initial vocabulary, the atomic note store, the autosave write queue and the TipTap editor (`src/**/*.test.mjs`) |
 | `npm run probe` | Standalone investigation of the Windows desktop shell hierarchy (no Electron needed) |
 | `npm run dist` | Build and package a Windows installer with `electron-builder` |
 
@@ -246,6 +298,30 @@ against the JSON file on disk. The recorded run finished **77 passed, 0 failed**
 transcript is in `scripts/phase4-results.txt` and the results are written up in
 [`PHASE4_REPORT.md`](./PHASE4_REPORT.md).
 
+## Verifying Phase 5 on Windows
+
+The Phase 5 test plan also needs the note window itself, so this harness uses the same
+remote-debugging approach — real mouse presses on the initial controls and real typing in
+the editor — and checks every claim **twice**: once against the note window (is the initial
+actually drawn, with the settings that were chosen?) and once against the JSON file on disk
+(was the *text* left completely alone?):
+
+```powershell
+npm run build
+node scripts/verify-phase5.mjs
+```
+
+It creates a note and checks the default initial; proves the initial controls cannot start
+a window drag; drives all three modes and all four colour treatments through the real
+toolbar; checks the three sizes and three faces; retypes the first character and confirms
+the decoration follows it **and that the stored text is unchanged**; closes and reopens the
+note; restarts the application; opens hand-written fixtures with paragraphs, an empty
+paragraph and lists (including one that *begins* with a list) and checks the initial lands
+on the right character; feeds in unusable, reserved-boolean and unreadable settings and
+checks the fallbacks; and confirms two notes keep independent initials. It also captures a
+screenshot of each mode and colour treatment into `scripts/screenshots/`. The recorded run
+finished **108 passed, 0 failed**; the transcript is in `scripts/phase5-results.txt`.
+
 ---
 
 ## Project layout
@@ -273,8 +349,9 @@ src/
         DevPanel.tsx             # temporary Phase 3 development controls
       editor/
         extensions.ts            # the TipTap extension list (the only place it is declared)
+        illuminatedInitials.ts   # the initial as a ProseMirror decoration (never stored)
         NoteEditor.tsx           # the editor instance inside one note
-        FormatToolbar.tsx        # the compact formatting bar
+        FormatToolbar.tsx        # the compact formatting bar (incl. the initial controls)
         editor.test.mjs          # editor + toolbar unit tests (jsdom)
       styles/
         note.css                 # aged-parchment visual design + resize handles
@@ -287,6 +364,8 @@ src/
     noteFile.test.mjs            # unit tests for the persisted note format
     richText.ts                  # ink palette, font list, formatting reader (no imports)
     richText.test.mjs            # unit tests for the rich-text vocabulary
+    illuminatedInitials.ts       # the initial vocabulary: modes, treatments, which letter
+    illuminatedInitials.test.mjs # unit tests for the initial vocabulary
     resize.ts                    # pure resize geometry (main + renderer)
     resize.test.mjs              # unit tests for resize.ts
 scripts/
@@ -294,6 +373,8 @@ scripts/
   verify-phase2.ps1              # automated replay of the Phase 2 manual test plan
   verify-phase3.mjs              # automated replay of the Phase 3 manual test plan (CDP)
   verify-phase4.mjs              # automated replay of the Phase 4 manual test plan (CDP)
+  verify-phase5.mjs              # automated replay of the Phase 5 manual test plan (CDP)
+  screenshots/                   # the Phase 5 mode / treatment screenshots
 ```
 
 Everything that touches the Windows shell is isolated in
@@ -391,8 +472,10 @@ header, and a separate **development-control panel** (a normal window, not a des
 note) with buttons to create, close, reopen, list and delete notes. Phase 4 replaces the
 body with the **rich-text editor** and adds the **formatting bar**: small parchment-toned
 buttons with the active format pressed in, a font list and the eight ink swatches, all
-wrapping rather than overflowing so they still fit a 180px-wide note. The full medieval
-artwork is a later phase.
+wrapping rather than overflowing so they still fit a 180px-wide note. Phase 5 adds the
+**illuminated initial**: the decorated first letter is the user's own character, dressed
+with a burnished rule and the parchment showing through, in one of four treatments, three
+sizes and three decorative faces. The full medieval artwork is a later phase.
 
 ---
 
@@ -425,6 +508,11 @@ artwork is a later phase.
   an unfamiliar node keeps its words. The whole-note ink is applied as the editor's
   inherited text colour (`style.inkColour`) while a selection's colour is a mark on the
   text, so the two are stored in different places and never overwrite each other.
+- **The illuminated initial.** The editor draws it from a ProseMirror decoration, so the
+  document is never modified; the *settings* travel over `setInitials`, are validated in the
+  main process with `normalizeInitials()` and are stored beside the ink as
+  `style.illuminatedInitials`. Changing the mode or the appearance therefore produces no
+  document change at all — only the note's own style field moves.
 
 ---
 
@@ -446,7 +534,7 @@ The renderer follows Electron's security recommendations:
 - the renderer→main surface is two small preload bridges:
   - `noteApi` (used by a note window): `getState`, `close`, `moveBy`, `resizeStart`,
     `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `setContent`, `setInk`,
-    `createNote`, `onState`
+    `setInitials`, `createNote`, `onState`
   - `devApi` (used only by the temporary development panel): `createNote`, `listNotes`,
     `openNote`, `closeNote`, `deleteNote`, `getPaths`, `getReports`, `flush`
 
@@ -485,6 +573,17 @@ shell hooks, or `alwaysOnTop`.
 - **The decorative faces are opt-in.** Georgia is the default because it is always present
   and always readable; EB Garamond, Cormorant Garamond, IM Fell English and MedievalSharp
   are bundled with the app and applied only where the user chooses them.
+- **The illuminated initial is a rendering, not a character.** It is drawn over the letter
+  the user typed, so the text is never changed — which also means the decoration would not
+  survive being copied out as plain text, and it is not visible in a supported external
+  editor. That is deliberate: keeping the document as ordinary text is the requirement.
+- **The initial is a letter, not a picture.** There is no per-note hand-drawn historiated
+  capital, no ornamental border around the whole page, and no image upload — those belong to
+  the later artwork phase. The four treatments are the colour combinations the manuscript
+  palette can express.
+- **A paragraph with no visible character gets no initial.** An empty paragraph, or one made
+  only of spaces, is skipped rather than decorated, so a blank line can never produce a
+  stray mark.
 
 ---
 

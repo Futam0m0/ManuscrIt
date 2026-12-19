@@ -13,7 +13,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-force-exit src/shared/resize.test.mjs src/shared/noteFile.test.mjs src/shared/richText.test.mjs src/main/storage/writeQueue.test.mjs src/main/storage/noteStore.test.mjs src/main/storage/autosave.test.mjs src/renderer/src/editor/editor.test.mjs",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-force-exit src/shared/resize.test.mjs src/shared/noteFile.test.mjs src/shared/richText.test.mjs src/shared/illuminatedInitials.test.mjs src/main/storage/writeQueue.test.mjs src/main/storage/noteStore.test.mjs src/main/storage/autosave.test.mjs src/renderer/src/editor/editor.test.mjs",
     "probe": "node scripts/probe-desktop.cjs",
     "dist": "npm run build && electron-builder --win"
   },

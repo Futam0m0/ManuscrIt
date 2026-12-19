@@ -20,9 +20,27 @@
 import type { Extensions } from '@tiptap/core'
 import { Color, FontFamily, TextStyle } from '@tiptap/extension-text-style'
 import StarterKit from '@tiptap/starter-kit'
+import type { IlluminatedInitialsStyle } from '../../../shared/noteFile'
+// The two relative imports carry an explicit `.ts` extension so that this module can also
+// be loaded directly by Node's test runner, which resolves ES module specifiers literally
+// and does no extension guessing. Nothing else in the app needs the extension, and Vite
+// and `tsc` both resolve an explicit `.ts` specifier happily.
+import { DEFAULT_INITIALS } from '../../../shared/illuminatedInitials.ts'
+import { IlluminatedInitials } from './illuminatedInitials.ts'
+
+/** Everything a caller may vary per editor. All of it has a sensible default. */
+export interface EditorExtensionOptions {
+  /**
+   * Read the note's illuminated-initial settings.
+   *
+   * A getter rather than a value: the settings live on the note, so they change without the
+   * editor being rebuilt (which would throw the caret away mid-sentence).
+   */
+  getInitials?: () => IlluminatedInitialsStyle
+}
 
 /** Build a fresh extension list. A new one is needed per editor instance. */
-export function createEditorExtensions(): Extensions {
+export function createEditorExtensions(options: EditorExtensionOptions = {}): Extensions {
   return [
     StarterKit.configure({
       heading: false,
@@ -36,6 +54,11 @@ export function createEditorExtensions(): Extensions {
     // coloured word and a re-fonted word never fight over two separate nested marks.
     TextStyle,
     Color.configure({ types: ['textStyle'] }),
-    FontFamily.configure({ types: ['textStyle'] })
+    FontFamily.configure({ types: ['textStyle'] }),
+    // The decorative first letter: a decoration, not text, so it can never alter the
+    // document that is written to disk.
+    IlluminatedInitials.configure({
+      getInitials: options.getInitials ?? (() => DEFAULT_INITIALS)
+    })
   ]
 }

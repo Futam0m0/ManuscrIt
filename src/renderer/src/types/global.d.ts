@@ -6,7 +6,7 @@ import type {
   NoteState,
   ResizeDirection
 } from '../../../shared/notes'
-import type { TipTapDoc } from '../../../shared/noteFile'
+import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
 
 /** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
 export interface NoteApi {
@@ -22,6 +22,8 @@ export interface NoteApi {
   setContent: (content: TipTapDoc) => void
   /** Change the whole-note default ink. */
   setInk: (ink: string) => void
+  /** Change the note's illuminated-initial settings. */
+  setInitials: (initials: IlluminatedInitialsStyle) => void
   createNote: () => void
   onState: (listener: (state: NoteState) => void) => void
 }

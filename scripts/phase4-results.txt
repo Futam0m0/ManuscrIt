@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 4 verification harness
-date:        2026-12-19T08:02:35.030Z
+date:        2026-12-19T11:41:44.201Z
 platform:    Windows_NT 10.0.26300 (build Home)
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -7,12 +7,12 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 === Run 1 - fresh launch, one rich-text note ===
   [PASS] the app reports its storage paths
   notes       C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
-  notes already present before the test: 1
-  created id=note-82367a94-39d7-431c-8bab-51c7a78bab54 320x240 @ 341,182
+  notes already present before the test: 3
+  created id=note-3f86d55d-e200-447b-984b-4e27204b7e37 320x240 @ 341,182
 
 === Test 1: the note window contains an editor and a formatting toolbar ===
   [PASS] the note renders a rich-text editor
-         {"editable":"true","text":"Hear ye, hear ye. This parchment lives on the Windows desktop - drag the header to move it, drag an edge to resize it.","strong":0,"em":0,"u":0,"s":0,"ul":0,"ol":0,"li":0,"spanStyles":[],"noteColour":"rgb(43, 29, 14)"}
+         {"editable":"true","text":"Hear ye, hear ye. This parchment lives on the Windows desktop - drag the header to move it, drag an edge to resize it.","strong":0,"em":0,"u":0,"s":0,"ul":0,"ol":0,"li":0,"spanStyles":[""],"noteColour":"rgb(43, 29, 14)"}
   [PASS] the editor is editable
          contenteditable=true
   [PASS] a brand-new note opens with the seeded parchment text
@@ -83,7 +83,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the note-ink list accepted the choice
          value=#23456b
   [PASS] the whole-note ink is stored on the note itself
-         style={"inkColour":"#23456b"}
+         style={"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"inkColour":"#23456b"}
   [PASS] changing the note ink did not touch the text
   [PASS] changing the note ink did not disturb the font on the text
   [PASS] the text still carries no colour mark of its own
@@ -91,7 +91,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the selection ink is stored as a colour mark on the text
          color="#9c2b1b"
   [PASS] applying a selection ink left the whole-note ink alone
-         style={"inkColour":"#23456b"}
+         style={"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"inkColour":"#23456b"}
   [PASS] the colour and the font share one textStyle attribute bag
          attrs={"color":"#9c2b1b","fontFamily":"'EB Garamond', Georgia, serif"}
 
@@ -111,7 +111,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 
 === Test 10: restart the application and reopen the notes ===
   [PASS] the Phase 3-style note was loaded into memory
-         ids=3
+         ids=5
   [PASS] the reopened note renders its words
          text="Hear ye"
   [PASS] the reopened note renders the bold mark
@@ -125,7 +125,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the reopened note renders the numbered list
          ol=1 li=2
   [PASS] the reopened note renders the chosen font
-         spans=["font-family: \"EB Garamond\", Georgia, serif;"]
+         spans=["font-family: \"EB Garamond\", Georgia, serif;",""]
   [PASS] the whole-note ink is the one that was chosen
          colour=rgb(35, 69, 107) (expected rgb(35, 69, 107))
   [PASS] the toolbar reopened with the marks shown as active
@@ -148,7 +148,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the first note is unchanged
          text="Hear ye"
   [PASS] the first note kept its whole-note ink
-         style={"inkColour":"#23456b"}
+         style={"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"inkColour":"#23456b"}
 
 === Test 13: moving and resizing the desktop note still works ===
   [PASS] the note can still be moved and the move is saved
@@ -172,6 +172,6 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 
 === Cleanup: remove the notes this harness created ===
   [PASS] the notes folder is back to the state it started in
-         files=1 (started at 1)
+         files=3 (started at 3)
 
 === SUMMARY: 77 passed, 0 failed ===

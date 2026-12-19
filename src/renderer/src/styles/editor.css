@@ -77,8 +77,19 @@
  * Nothing here is draggable - the heading is the only drag handle.
  */
 
+/*
+ * The bar has a ceiling of its own, and scrolls once it reaches it. Without that it would
+ * outgrow a short note - the editor sits in a fixed-height body, so a bar taller than the
+ * body squeezes the writing area to nothing and pushes the editable text past the body's
+ * clip. The body would then have somewhere to scroll, and focusing the text would scroll
+ * it, carrying the bar out from under the pointer. The bar therefore yields first: it
+ * keeps at least a couple of lines for the writing, and a control that no longer fits is
+ * reached by scrolling the bar rather than by moving the note.
+ */
 .format-toolbar {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-height: max(80px, calc(100% - 32px));
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -196,4 +207,148 @@
   color: rgba(74, 50, 24, 0.8);
   font-size: 12px;
   line-height: 1;
+}
+
+/* The illuminated-initial group is the widest in the bar, so it wraps among itself rather
+ * than running off the edge of a narrow note: every control stays reachable, in keeping
+ * with the rule stated above that the bar wraps rather than overflows. */
+.format-toolbar__group--initial {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+/* The three appearance lists keep to one row of their own. They are identified by their
+ * contents (each list's options are the values it sets) and by their tooltip and
+ * accessible name, which is what keeps the initial controls to two rows in a narrow note. */
+.format-toolbar__appearance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+/* The three appearance lists share one row, which is what keeps the initial controls to
+ * two rows in a narrow note. They are therefore capped tighter than the Font list, and -
+ * exactly like the Font list - a name too long for its box is clipped rather than allowed
+ * to push the other controls onto a further row. */
+.format-toolbar__select--initial {
+  max-width: 92px;
+}
+
+/* The mode list has a row to itself (the preview and the "Initial" caption beside it), so
+ * it is allowed to be wide enough to show the longest mode name in full. */
+.format-toolbar__select--initial-mode {
+  max-width: 200px;
+}
+
+/* A miniature of the initial, so the chosen treatment and face are visible at a glance. */
+.format-toolbar__initial-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 2px;
+  background: rgba(255, 250, 232, 0.7);
+  color: rgba(74, 50, 24, 0.55);
+  font-family: 'MedievalSharp', Georgia, serif;
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* --- illuminated initial --------------------------------------------------- */
+/*
+ * The decorated first letter of a manuscript, drawn as a ProseMirror *decoration*: the
+ * editor wraps the character the user already typed in a span carrying
+ * `illuminated-initial illuminated-initial--<treatment> --<size> --<face>`. Nothing is
+ * inserted into the document, so the caret still sits before and after this span like any
+ * other piece of text, and deleting or retyping the letter works normally.
+ *
+ * The treatment colours below are the same hex values as `INITIALS_TREATMENTS` in
+ * `src/shared/illuminatedInitials.ts`; the tests keep the two in step.
+ *
+ * Sizing is in `em`, so the initial keeps its proportion if the note's text size changes,
+ * and `line-height: 1` with the letter's own font metrics keeps the rest of the paragraph
+ * readable rather than re-flowing the whole block.
+ *
+ * The box is deliberately left as a normal inline run (`display: inline`), not an
+ * `inline-block`: the letter therefore stays an ordinary editable character that the caret
+ * can be placed before, inside and after, which is what the editing requirements need.
+ * The padding is kept small enough to sit inside the paragraph's leading.
+ */
+
+.illuminated-initial {
+  --initial-colour: #9c2b1b;
+  --initial-accent: #8a6a1f;
+
+  display: inline;
+  padding: 0.06em 0.1em;
+  border: 1px solid var(--initial-accent);
+  border-radius: 2px;
+  background: linear-gradient(rgba(255, 248, 214, 0.85), rgba(243, 226, 176, 0.6));
+  box-shadow: 0 0 0 1px rgba(255, 252, 236, 0.75);
+  color: var(--initial-colour);
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 1px rgba(255, 250, 232, 0.9);
+  vertical-align: -0.02em;
+}
+
+/* A burnished corner, which is what gives an illuminated initial its manuscript air. */
+.illuminated-initial::after {
+  content: '';
+  display: inline-block;
+  width: 0.12em;
+  height: 0.12em;
+  margin-left: 0.06em;
+  background: var(--initial-accent);
+  vertical-align: 0.28em;
+}
+
+.illuminated-initial--red-gold {
+  --initial-colour: #9c2b1b;
+  --initial-accent: #8a6a1f;
+}
+
+.illuminated-initial--blue-gold {
+  --initial-colour: #23456b;
+  --initial-accent: #8a6a1f;
+}
+
+.illuminated-initial--green-gold {
+  --initial-colour: #2f5d3a;
+  --initial-accent: #8a6a1f;
+}
+
+.illuminated-initial--gold {
+  --initial-colour: #8a6a1f;
+  --initial-accent: #6b4f13;
+}
+
+.illuminated-initial--small {
+  font-size: 1.55em;
+}
+
+.illuminated-initial--medium {
+  font-size: 1.95em;
+}
+
+.illuminated-initial--large {
+  font-size: 2.4em;
+}
+
+.illuminated-initial--medievalsharp {
+  font-family: 'MedievalSharp', Georgia, serif;
+}
+
+.illuminated-initial--im-fell-english {
+  font-family: 'IM Fell English', Georgia, serif;
+}
+
+.illuminated-initial--cormorant-garamond {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 600;
 }
