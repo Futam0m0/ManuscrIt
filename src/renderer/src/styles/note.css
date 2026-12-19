@@ -124,18 +124,21 @@ body {
   color: #7a2a1a;
 }
 
+/*
+ * The body holds the rich-text editor. It no longer drags the window: the heading is the
+ * only drag handle now, so a click meant for the text or the formatting bar can never
+ * move the note. The editor scrolls internally (`editor.css`), so this stays clipped.
+ */
 .note__body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
   font-size: 13.5px;
   line-height: 1.5;
-  cursor: grab;
-}
-
-.note__body:active {
-  cursor: grabbing;
 }
 
 .note__body p {

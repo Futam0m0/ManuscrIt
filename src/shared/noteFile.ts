@@ -120,6 +120,137 @@ function nodeText(node: TipTapNode): string {
   return node.content.map(nodeText).join('')
 }
 
+/**
+ * Node types the rich-text editor can produce, and therefore the only ones written to disk.
+ *
+ * A document written by any other tool may contain something else; such a node is turned
+ * into a paragraph that still carries its words (see {@link normalizeDoc}), so a note never
+ * loses text just because its structure is unfamiliar.
+ */
+const SUPPORTED_NODE_TYPES = new Set([
+  'paragraph',
+  'text',
+  'hardBreak',
+  'bulletList',
+  'orderedList',
+  'listItem'
+])
+
+/** Marks the editor exposes a control for. Any other mark is dropped; its text is kept. */
+const SUPPORTED_MARK_TYPES = new Set(['bold', 'italic', 'strike', 'underline', 'textStyle'])
+
+/** Guards against a pathologically deep payload. Deeper nodes are flattened instead. */
+const MAX_DOC_DEPTH = 20
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Read the words out of an untrusted node, without trusting its shape at all. */
+function flattenText(value: unknown): string {
+  if (!isRecord(value)) return ''
+  const text = value['text']
+  if (typeof text === 'string') return text
+  const content = value['content']
+  if (!Array.isArray(content)) return ''
+  return content.map(flattenText).join('')
+}
+
+function paragraphWithText(text: string): TipTapNode {
+  return { type: 'paragraph', content: [{ type: 'text', text }] }
+}
+
+/** Keep only attribute values that can be stored as JSON scalars. */
+function normalizeAttrs(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined
+  const attrs: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    const scalar =
+      entry === null ||
+      typeof entry === 'string' ||
+      typeof entry === 'number' ||
+      typeof entry === 'boolean'
+    if (scalar) attrs[key] = entry
+  }
+  return Object.keys(attrs).length > 0 ? attrs : undefined
+}
+
+function normalizeMarks(value: unknown): TipTapMark[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const marks: TipTapMark[] = []
+  for (const entry of value) {
+    if (!isRecord(entry)) continue
+    const { type } = entry
+    if (typeof type !== 'string' || !SUPPORTED_MARK_TYPES.has(type)) continue
+    const mark: TipTapMark = { type }
+    const attrs = normalizeAttrs(entry['attrs'])
+    if (attrs) mark.attrs = attrs
+    marks.push(mark)
+  }
+  return marks.length > 0 ? marks : undefined
+}
+
+function normalizeNode(value: unknown, depth: number): TipTapNode | null {
+  if (!isRecord(value)) return null
+
+  const { type } = value
+  const text = typeof value['text'] === 'string' ? value['text'] : null
+
+  // An unfamiliar node type, or one nested too deeply, keeps its words but loses its
+  // structure: nothing the user typed is thrown away.
+  if (depth > MAX_DOC_DEPTH || typeof type !== 'string' || !SUPPORTED_NODE_TYPES.has(type)) {
+    const flattened = text ?? flattenText(value)
+    return flattened.length > 0 ? paragraphWithText(flattened) : { type: 'paragraph' }
+  }
+
+  // A text node is a leaf: it carries characters and, when the writer formatted them, the
+  // marks that say so. An empty one carries nothing at all, and TipTap never writes one.
+  if (type === 'text') {
+    if (text === null || text.length === 0) return null
+    const marks = normalizeMarks(value['marks'])
+    return marks ? { type, text, marks } : { type, text }
+  }
+
+  const node: TipTapNode = { type }
+  const attrs = normalizeAttrs(value['attrs'])
+  if (attrs) node.attrs = attrs
+  const marks = normalizeMarks(value['marks'])
+  if (marks) node.marks = marks
+  const content = normalizeChildren(value['content'], depth + 1)
+  if (content.length > 0) node.content = content
+  return node
+}
+
+function normalizeChildren(value: unknown, depth: number): TipTapNode[] {
+  if (!Array.isArray(value)) return []
+  const nodes: TipTapNode[] = []
+  for (const child of value) {
+    const node = normalizeNode(child, depth)
+    if (node) nodes.push(node)
+  }
+  return nodes
+}
+
+/**
+ * Coerce an untrusted value into a document this editor can open, or `null` when it is not
+ * a document at all.
+ *
+ * Returns `null` only for input that carries no meaning (not an object, or not `type: 'doc'`);
+ * everything else is preserved. Text is never dropped - a node whose type or depth cannot be
+ * reproduced becomes a paragraph holding the same words, and a mark that cannot be
+ * reproduced is dropped while the text it was attached to is kept.
+ *
+ * Notes written by Phase 3 contain nothing but `doc` / `paragraph` / `text`, so they pass
+ * through unchanged: this is the migration path, and it needs no version bump because the
+ * body was already a TipTap document.
+ */
+export function normalizeDoc(value: unknown): TipTapDoc | null {
+  if (!isRecord(value) || value['type'] !== 'doc') return null
+  const content = normalizeChildren(value['content'], 1)
+  // An empty document is valid: TipTap needs one paragraph to put the caret in.
+  return { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph' }] }
+}
+
 /** Everything a caller may supply when a note is first created. */
 export interface NewNoteRecord {
   /** Stable unique id. Also the file name, so it is supplied by the caller. */

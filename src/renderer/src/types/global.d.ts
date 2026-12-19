@@ -6,6 +6,7 @@ import type {
   NoteState,
   ResizeDirection
 } from '../../../shared/notes'
+import type { TipTapDoc } from '../../../shared/noteFile'
 
 /** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
 export interface NoteApi {
@@ -17,6 +18,10 @@ export interface NoteApi {
   resizeEnd: () => void
   rename: (title: string) => Promise<NoteMeta | null>
   setDisplayOnStartup: (value: boolean) => Promise<NoteMeta | null>
+  /** Store the note's rich-text document as TipTap JSON. */
+  setContent: (content: TipTapDoc) => void
+  /** Change the whole-note default ink. */
+  setInk: (ink: string) => void
   createNote: () => void
   onState: (listener: (state: NoteState) => void) => void
 }

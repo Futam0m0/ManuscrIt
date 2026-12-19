@@ -7,3 +7,6 @@ dist/
 
 # Chromium profile used by scripts/verify-phase3.mjs
 .electron-userdata/
+
+# Chromium profile used by scripts/verify-phase4.mjs
+.electron-userdata-phase4/

@@ -12,6 +12,7 @@ import {
   createEmptyDoc,
   createNoteRecord,
   docFromText,
+  normalizeDoc,
   textFromDoc
 } from './noteFile.ts'
 
@@ -106,4 +107,130 @@ test('applying a patch never mutates the original note', () => {
   const next = applyNotePatch(note, { title: 'Second' }, '2026-01-01T00:00:01.000Z')
   assert.equal(note.title, 'First')
   assert.equal(next.title, 'Second')
+})
+
+/* --------------------------------------------------------------- normalizeDoc (the migration path) */
+
+test('a Phase 3 document passes through the migration unchanged', () => {
+  const doc = docFromText('Hear ye.\n\nSecond stanza.')
+  assert.deepEqual(normalizeDoc(doc), doc)
+})
+
+test('a Phase 3 document carrying no marks keeps every word', () => {
+  const doc = docFromText('Drag the header to move it.')
+  const migrated = normalizeDoc(doc)
+  assert.equal(textFromDoc(migrated), 'Drag the header to move it.')
+})
+
+test('normalizeDoc rejects anything that is not a document', () => {
+  assert.equal(normalizeDoc(null), null)
+  assert.equal(normalizeDoc(undefined), null)
+  assert.equal(normalizeDoc('doc'), null)
+  assert.equal(normalizeDoc([]), null)
+  assert.equal(normalizeDoc({ type: 'paragraph' }), null, 'only a `doc` root is accepted')
+})
+
+test('an empty or absent body still yields a valid empty document', () => {
+  assert.deepEqual(normalizeDoc({ type: 'doc' }), createEmptyDoc())
+  assert.deepEqual(normalizeDoc({ type: 'doc', content: [] }), createEmptyDoc())
+  assert.deepEqual(normalizeDoc({ type: 'doc', content: [{ type: 'text', text: '' }] }), createEmptyDoc())
+})
+
+test('the rich-text marks survive the migration', () => {
+  const doc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: 'hear ye',
+            marks: [
+              { type: 'textStyle', attrs: { color: '#9c2b1b', fontFamily: "'EB Garamond', Georgia, serif" } },
+              { type: 'bold' }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  assert.deepEqual(normalizeDoc(doc), doc)
+})
+
+test('lists and paragraphs survive the migration', () => {
+  const doc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'bulletList',
+        content: [
+          {
+            type: 'listItem',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'wax' }] }]
+          }
+        ]
+      },
+      {
+        type: 'orderedList',
+        attrs: { start: 3 },
+        content: [
+          {
+            type: 'listItem',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'seal' }] }]
+          }
+        ]
+      }
+    ]
+  }
+  assert.deepEqual(normalizeDoc(doc), doc)
+})
+
+test('an unknown node type keeps its words as a paragraph', () => {
+  const migrated = normalizeDoc({
+    type: 'doc',
+    content: [{ type: 'table', content: [{ type: 'text', text: 'ledger' }] }]
+  })
+  assert.deepEqual(migrated, {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ledger' }] }]
+  })
+  assert.equal(textFromDoc(migrated), 'ledger', 'no text is dropped')
+})
+
+test('an unknown mark is dropped but its text is kept', () => {
+  const migrated = normalizeDoc({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'gilt', marks: [{ type: 'highlight' }, { type: 'bold' }] }]
+      }
+    ]
+  })
+  assert.equal(textFromDoc(migrated), 'gilt')
+  assert.deepEqual(migrated.content[0].content[0].marks, [{ type: 'bold' }])
+})
+
+test('a pathologically deep document is flattened rather than dropped', () => {
+  let node = { type: 'paragraph', content: [{ type: 'text', text: 'deep' }] }
+  for (let i = 0; i < 40; i += 1) {
+    node = { type: 'paragraph', content: [node] }
+  }
+  const migrated = normalizeDoc({ type: 'doc', content: [node] })
+  assert.equal(textFromDoc(migrated), 'deep')
+})
+
+test('non-scalar attributes are not stored', () => {
+  const migrated = normalizeDoc({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { textAlign: 'center', style: { color: 'red' } },
+        content: [{ type: 'text', text: 'x' }]
+      }
+    ]
+  })
+  assert.deepEqual(migrated.content[0].attrs, { textAlign: 'center' })
 })

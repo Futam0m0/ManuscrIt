@@ -25,11 +25,15 @@ import {
   openNote,
   renameNote,
   setDisplayOnStartup,
+  setNoteContent,
+  setNoteInk,
   setNoteRepository
 } from './windows/noteManager'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
 import type { NotePaths } from '../shared/notes'
+import { normalizeDoc } from '../shared/noteFile'
+import { normalizeInk } from '../shared/richText'
 
 /** Longest title we will store; the renderer input is clamped to the same length. */
 const MAX_TITLE_LENGTH = 120
@@ -133,6 +137,25 @@ function registerNoteIpc(): void {
   // Temporary Phase 2 development control: create an additional note for testing.
   ipcMain.on('note:create', () => {
     createNote()
+  })
+
+  // Phase 4: the rich-text body. The document is validated and coerced into a shape the
+  // editor can open before it is stored - a payload that is not a document at all is
+  // refused outright, and one that merely uses an unfamiliar node keeps its text.
+  ipcMain.on('note:set-content', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    const content = normalizeDoc((payload as { content?: unknown }).content)
+    if (!content) return
+    setNoteContent(noteId, content)
+  })
+
+  // Phase 4: the whole-note default ink. Anything outside the palette falls back to the
+  // default ink rather than being written through.
+  ipcMain.on('note:set-ink', (event, payload: unknown) => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId || !payload || typeof payload !== 'object') return
+    setNoteInk(noteId, normalizeInk((payload as { ink?: unknown }).ink))
   })
 }
 

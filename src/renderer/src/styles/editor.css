@@ -1,0 +1,199 @@
+/* --- rich-text editor ------------------------------------------------------ */
+/*
+ * The editor fills the note body. The note itself no longer scrolls: the editor does, so
+ * the formatting bar stays put while a long note is read.
+ *
+ * Two different inks meet here and must not be confused:
+ *   - `.note-editor` carries the *whole-note* ink as its inherited text colour, and
+ *   - a colour the user applied to a selection arrives as an inline `style="color: ..."`
+ *     on the run of text, written by the editor's colour mark.
+ * Inline wins over inherited, which is exactly the independence the two inks need.
+ */
+
+.note-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The scroll container, i.e. the element `EditorContent` renders. */
+.note-editor__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The editable area itself (`editorProps.attributes.class`). */
+.note-editor__content {
+  min-height: 100%;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.note-editor__content p {
+  margin: 0 0 8px;
+}
+
+.note-editor__content p:last-child {
+  margin-bottom: 0;
+}
+
+.note-editor__content ul,
+.note-editor__content ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.note-editor__content ul {
+  list-style: disc;
+}
+
+.note-editor__content ol {
+  list-style: decimal;
+}
+
+.note-editor__content li {
+  margin: 0;
+}
+
+.note-editor__content li > p {
+  margin: 0;
+}
+
+/* --- formatting bar -------------------------------------------------------- */
+/*
+ * Kept small on purpose: a note can be as narrow as 180px, so the bar wraps rather than
+ * overflowing, and every control is addressed by tooltip and accessible name.
+ * Nothing here is draggable - the heading is the only drag handle.
+ */
+
+.format-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid rgba(122, 86, 45, 0.35);
+  border-radius: 3px;
+  background: linear-gradient(rgba(255, 250, 232, 0.55), rgba(243, 232, 205, 0.55));
+  font-size: 11px;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.format-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.format-toolbar__divider {
+  width: 1px;
+  align-self: stretch;
+  min-height: 18px;
+  background: rgba(122, 86, 45, 0.3);
+}
+
+.format-toolbar__button {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  line-height: 1;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.5);
+  color: #4a3218;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.format-toolbar__button:hover {
+  background: rgba(255, 248, 225, 0.95);
+}
+
+.format-toolbar__button.is-active {
+  border-color: rgba(96, 64, 28, 0.8);
+  background: rgba(120, 84, 40, 0.34);
+  color: #2f1f0e;
+  box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
+}
+
+.format-toolbar__button--bold {
+  font-weight: 700;
+}
+
+.format-toolbar__button--italic {
+  font-style: italic;
+}
+
+.format-toolbar__button--underline {
+  text-decoration: underline;
+}
+
+.format-toolbar__button--strike {
+  text-decoration: line-through;
+}
+
+.format-toolbar__field {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.format-toolbar__label {
+  font-size: 10px;
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+  color: rgba(74, 50, 24, 0.8);
+}
+
+.format-toolbar__select {
+  max-width: 116px;
+  height: 20px;
+  padding: 0 2px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 3px;
+  background: rgba(255, 250, 232, 0.85);
+  color: #4a3218;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.format-toolbar__swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid rgba(122, 86, 45, 0.55);
+  border-radius: 2px;
+  box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.format-toolbar__swatch.is-active {
+  outline: 2px solid rgba(96, 64, 28, 0.85);
+  outline-offset: 1px;
+}
+
+.format-toolbar__swatch--clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: rgba(74, 50, 24, 0.8);
+  font-size: 12px;
+  line-height: 1;
+}

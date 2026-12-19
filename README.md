@@ -5,13 +5,17 @@ notes directly on the desktop** — living with the desktop itself, sitting *beh
 ordinary application windows, and still fully **interactive** (clickable, draggable,
 closable).
 
-> **Status: Phase 3 — local JSON storage and autosave.**
-> Notes are now **persisted to disk** as one JSON file per note, under the user's
-> Documents folder, and are **saved automatically** as they are created, renamed, moved,
-> resized or re-preferenced. They survive a restart and are restored into memory without
-> needing an internet connection, a database server, an account or any cloud service. It
-> is still intentionally **not** a dashboard, a searchable collection or an always-on-top
-> sticky-note app, and saved notes are **not** yet displayed automatically at startup.
+> **Status: Phase 4 — rich-text editing.**
+> Each parchment note now holds a **rich-text editor**. Text can be typed and formatted
+> (bold, italic, underline, strikethrough, bullet and numbered lists), given one of four
+> bundled manuscript fonts, and inked in one of eight manuscript colours — either as the
+> note's whole-note ink or on a single selection. The document is stored as **structured
+> TipTap JSON** (never HTML) by the same debounced autosave queue that saves positions,
+> so formatting survives closing, reopening and restarting the application. Everything
+> remains local: no internet connection, database server, account, cloud service or paid
+> extension is involved. It is still intentionally **not** a dashboard, a searchable
+> collection or an always-on-top sticky-note app, and saved notes are **not** yet
+> displayed automatically at startup.
 
 ---
 
@@ -88,12 +92,52 @@ test results.
 
 ---
 
+## What Phase 4 adds
+
+1. **A rich-text editor in every note.** Each note's body is now a TipTap editor instead of
+   a read-only list of paragraphs. The extension list is declared in one place
+   ([`extensions.ts`](./src/renderer/src/editor/extensions.ts)) and uses **only free,
+   open-source TipTap packages** — StarterKit (which already bundles bold, italic, strike,
+   underline and both lists), `extension-text-style`, `core` and `react`. Code, code
+   blocks, links, headings, block quotes and horizontal rules are switched **off**, so a
+   manuscript note cannot accidentally turn into a code editor.
+2. **Structured content, not HTML.** The document is stored as **TipTap JSON**
+   (`content.type === 'doc'`), so marks and paragraph/list structure survive every save.
+   An empty note stays a valid empty document.
+3. **A compact formatting toolbar.** Bold, italic, underline and strikethrough; bullet and
+   numbered lists; a font list; the eight selection-ink swatches plus a "return to the note
+   ink" swatch; and the whole-note ink list. Controls show their active state
+   (`aria-pressed`), carry tooltips and accessible labels, and are styled to match the
+   parchment rather than as a modern ribbon.
+4. **Bundled manuscript fonts.** EB Garamond, Cormorant Garamond, IM Fell English and
+   MedievalSharp are **bundled with the app** (via `@fontsource`), so the notes never depend
+   on a font being installed on the user's machine. Georgia is the always-present default;
+   the decorative faces are opt-in per selection.
+5. **Two independent inks.** The **whole-note ink** is stored on the note itself
+   (`style.inkColour`) and colours everything without a colour of its own. A **selection's
+   colour** is stored as a mark on that text. Changing one never disturbs the other, and
+   neither ever rewrites the text.
+6. **Autosave, reusing the Phase 3 queue.** Typing, formatting, font changes, selection
+   colours and the whole-note ink all flow through the existing debounced, serialised write
+   queue — there is **no second storage system**, and nothing is written per keystroke.
+7. **Desktop integration preserved.** Notes stay attached to the desktop, behind normal
+   windows and interactive, and still drag and resize. Only the **note's heading** drags the
+   window now, so selecting text or pressing a toolbar button can never move the note.
+
+See [`PHASE4_REPORT.md`](./PHASE4_REPORT.md) for the editor architecture, the rich-text JSON
+schema, the toolbar and colour design, the autosave integration and the recorded test
+results.
+
+---
+
 ## Tech stack
 
 | Layer | Choice |
 | --- | --- |
 | Shell | Electron |
 | UI | React + TypeScript |
+| Rich text | TipTap (free, open-source extensions only) |
+| Fonts | `@fontsource` (self-hosted, OFL-1.1) |
 | Build | Vite (through `electron-vite`) |
 | Styling | Plain CSS |
 | Win32 integration | `koffi` (FFI into `user32.dll` / `kernel32.dll`) |
@@ -140,7 +184,7 @@ npm start
 | `npm run build` | Type-check, then build main + preload + renderer into `out/` |
 | `npm start` | Preview the built app (`electron-vite preview`) |
 | `npm run typecheck` | TypeScript checks for the main/preload and renderer projects |
-| `npm test` | Unit tests: resize geometry, the persisted-note model, the atomic note store and the autosave write queue (`src/**/*.test.mjs`) |
+| `npm test` | Unit tests: resize geometry, the persisted-note model, the rich-text vocabulary, the atomic note store, the autosave write queue and the TipTap editor (`src/**/*.test.mjs`) |
 | `npm run probe` | Standalone investigation of the Windows desktop shell hierarchy (no Electron needed) |
 | `npm run dist` | Build and package a Windows installer with `electron-builder` |
 
@@ -178,6 +222,30 @@ rapid position updates to prove the latest position wins. It cleans up the notes
 created and writes a transcript to `scripts/phase3-results.txt`. See
 [`PHASE3_REPORT.md`](./PHASE3_REPORT.md) for the recorded run.
 
+## Verifying Phase 4 on Windows
+
+The Phase 4 test plan needs the *editor inside the note window* to be driven, so this
+harness reaches into the note with Chromium's remote debugging protocol and uses **real
+input** — genuine mouse presses for the toolbar buttons (so the "keep the selection"
+behaviour is actually exercised), real typing, and a real `Ctrl+A`:
+
+```powershell
+npm run build
+node scripts/verify-phase4.mjs
+```
+
+It creates a note, types into it, applies bold / italic / underline / strikethrough,
+converts the paragraph to a bullet list and then a numbered list, picks a manuscript font,
+sets the whole-note ink and then a different colour on the selection, checks a selection
+colour can be removed without touching the note, closes the note, restarts the app and
+reopens it to confirm every mark, the list, the font and both inks came back. It also
+proves the toolbar and the text **cannot start a window drag** (using the note's own
+interaction counter), opens a hand-written Phase 3-style note and checks it still shows all
+of its text, and re-checks moving, resizing and desktop attachment. Every claim is verified
+against the JSON file on disk. The recorded run finished **77 passed, 0 failed**; the
+transcript is in `scripts/phase4-results.txt` and the results are written up in
+[`PHASE4_REPORT.md`](./PHASE4_REPORT.md).
+
 ---
 
 ## Project layout
@@ -198,25 +266,34 @@ src/
   renderer/
     index.html                   # CSP + root element
     src/
-      main.tsx                   # React entry point
+      main.tsx                   # React entry point (+ the bundled font faces)
       App.tsx
       components/
         NoteWindow.tsx           # the parchment note: drag, resize, rename, close
         DevPanel.tsx             # temporary Phase 3 development controls
+      editor/
+        extensions.ts            # the TipTap extension list (the only place it is declared)
+        NoteEditor.tsx           # the editor instance inside one note
+        FormatToolbar.tsx        # the compact formatting bar
+        editor.test.mjs          # editor + toolbar unit tests (jsdom)
       styles/
         note.css                 # aged-parchment visual design + resize handles
+        editor.css               # editor content + formatting-bar styling
         dev.css                  # development-panel styling
       types/global.d.ts          # renderer-side types for the preload API
   shared/
     notes.ts                     # note model, size limits, resize directions, IPC types
     noteFile.ts                  # the persisted note format + document helpers (no imports)
     noteFile.test.mjs            # unit tests for the persisted note format
+    richText.ts                  # ink palette, font list, formatting reader (no imports)
+    richText.test.mjs            # unit tests for the rich-text vocabulary
     resize.ts                    # pure resize geometry (main + renderer)
     resize.test.mjs              # unit tests for resize.ts
 scripts/
   probe-desktop.cjs              # Windows hierarchy investigation tool
   verify-phase2.ps1              # automated replay of the Phase 2 manual test plan
   verify-phase3.mjs              # automated replay of the Phase 3 manual test plan (CDP)
+  verify-phase4.mjs              # automated replay of the Phase 4 manual test plan (CDP)
 ```
 
 Everything that touches the Windows shell is isolated in
@@ -311,7 +388,10 @@ shadow. Phase 2 adds subtle resize handles that fade in while the pointer is ove
 (with matching resize cursors), plus a small `+` (new note) and `×` (close) control in
 the header. Phase 3 adds an **editable title** and a small **startup** toggle in the
 header, and a separate **development-control panel** (a normal window, not a desktop
-note) with buttons to create, close, reopen, list and delete notes. The full medieval
+note) with buttons to create, close, reopen, list and delete notes. Phase 4 replaces the
+body with the **rich-text editor** and adds the **formatting bar**: small parchment-toned
+buttons with the active format pressed in, a font list and the eight ink swatches, all
+wrapping rather than overflowing so they still fit a 180px-wide note. The full medieval
 artwork is a later phase.
 
 ---
@@ -325,7 +405,10 @@ artwork is a later phase.
   resize. The note's *data* lives in the repository, so **closing** a note only closes its
   window (its file and its entry survive) while **deleting** one removes both.
 - **Dragging** is done by the renderer reporting pointer deltas (`moveBy`); the main
-  process applies them natively and records the new position in the repository.
+  process applies them natively and records the new position in the repository. Since
+  Phase 4 **only the note's heading** starts a drag — the pointer handlers live on
+  `.note__header` and nowhere else — so selecting text or pressing a formatting control
+  can never move the note.
 - **Resizing** is custom, because native Electron resizing is unreliable on transparent,
   frameless windows that have been re-parented into the desktop layer. On
   `resizeStart` the main process captures the window rectangle; each `resizeMove` sends
@@ -335,6 +418,13 @@ artwork is a later phase.
 - **IPC security.** A note window never supplies a note id. The main process resolves the
   note from `BrowserWindow.fromWebContents(event.sender)`, so a note can only ever affect
   itself, and every payload is validated (finite numbers, known resize direction).
+- **The rich-text body.** `NoteEditor` creates one TipTap editor per note and reports every
+  document change upwards; the renderer holds the document while the window is open and
+  never touches a file. The main process re-validates the payload with `normalizeDoc()`
+  before storing it, so a body that is not a document is refused and one that merely uses
+  an unfamiliar node keeps its words. The whole-note ink is applied as the editor's
+  inherited text colour (`style.inkColour`) while a selection's colour is a mark on the
+  text, so the two are stored in different places and never overwrite each other.
 
 ---
 
@@ -355,7 +445,8 @@ The renderer follows Electron's security recommendations:
   (`isSafeNoteId`) before it reaches the filesystem. **React can never supply a path.**
 - the renderer→main surface is two small preload bridges:
   - `noteApi` (used by a note window): `getState`, `close`, `moveBy`, `resizeStart`,
-    `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `createNote`, `onState`
+    `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `setContent`, `setInk`,
+    `createNote`, `onState`
   - `devApi` (used only by the temporary development panel): `createNote`, `listNotes`,
     `openNote`, `closeNote`, `deleteNote`, `getPaths`, `getReports`, `flush`
 
@@ -384,6 +475,16 @@ shell hooks, or `alwaysOnTop`.
   future dashboard.
 - **Resizing is clamped** to 180×140 … 900×700 CSS pixels (`NOTE_LIMITS`).
 - **`Backups/` is created but empty.** Backups, migration and repair are later phases.
+- **The editor is deliberately a note editor, not a word processor.** Only bold, italic,
+  underline, strikethrough, bullet and numbered lists, font and ink are offered; headings,
+  links, code, block quotes, tables, images and horizontal rules are switched **off** so a
+  manuscript note cannot turn into something else.
+- **One font and one ink per run of text.** A selection can carry a font and a colour of
+  its own, but there is exactly **one** whole-note ink per note — it is the ink of every
+  passage that has no colour of its own.
+- **The decorative faces are opt-in.** Georgia is the default because it is always present
+  and always readable; EB Garamond, Cormorant Garamond, IM Fell English and MedievalSharp
+  are bundled with the app and applied only where the user chooses them.
 
 ---
 

@@ -7,6 +7,7 @@ import type {
   NoteState,
   ResizeDirection
 } from '../shared/notes'
+import type { TipTapDoc } from '../shared/noteFile'
 
 /**
  * The single, explicit bridge between the sandboxed renderer and the main process.
@@ -49,6 +50,17 @@ const noteApi = {
   /** Change whether a later phase should show this note when the application starts. */
   setDisplayOnStartup: (value: boolean): Promise<NoteMeta | null> =>
     ipcRenderer.invoke('note:set-display-on-startup', { value }),
+  /**
+   * Store the note's rich-text document (TipTap JSON, never HTML). Fire-and-forget: the
+   * main process debounces and serialises the write, so no reply is needed.
+   */
+  setContent: (content: TipTapDoc): void => {
+    ipcRenderer.send('note:set-content', { content })
+  },
+  /** Change the whole-note default ink, leaving individual text colours alone. */
+  setInk: (ink: string): void => {
+    ipcRenderer.send('note:set-ink', { ink })
+  },
   /** Temporary Phase 2 development control: create another note. */
   createNote: (): void => {
     ipcRenderer.send('note:create')

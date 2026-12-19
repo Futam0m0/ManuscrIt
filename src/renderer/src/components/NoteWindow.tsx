@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { RESIZE_DIRECTIONS, type NoteState, type ResizeDirection } from '../../../shared/notes'
-import { textFromDoc } from '../../../shared/noteFile'
+import type { TipTapDoc } from '../../../shared/noteFile'
+import { inkFromStyle } from '../../../shared/richText'
+import { NoteEditor } from '../editor/NoteEditor'
 
 /**
  * A single frameless parchment note.
@@ -11,7 +13,11 @@ import { textFromDoc } from '../../../shared/noteFile'
  * IPC - it never touches Win32 itself.
  *
  * The note never sends its own id either: the main process resolves the note from the
- * sender window. Renaming, moving and resizing therefore cannot be aimed at another note.
+ * sender window. Renaming, moving, resizing and editing therefore cannot be aimed at
+ * another note.
+ *
+ * Since Phase 4 the note's body is a rich-text editor, so *only the heading* drags the
+ * window: text selection and the formatting bar must never move the note.
  */
 export default function NoteWindow() {
   const [state, setState] = useState<NoteState | null>(null)
@@ -19,6 +25,11 @@ export default function NoteWindow() {
   const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight })
   /** Title being typed. `null` means "show whatever is stored". */
   const [draftTitle, setDraftTitle] = useState<string | null>(null)
+  /**
+   * The whole-note ink the user has just chosen. The main process stores it but does not
+   * echo a note state back on every edit, so the choice is kept here until the next push.
+   */
+  const [inkChoice, setInkChoice] = useState<string | null>(null)
 
   const dragOrigin = useRef<{ x: number; y: number } | null>(null)
   const resizeOrigin = useRef<{
@@ -54,7 +65,11 @@ export default function NoteWindow() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  // --- dragging (header / body) ---------------------------------------------
+  // --- dragging (the heading only) -------------------------------------------
+  // The heading owns these handlers and nothing else does. A pointer-down on the text or
+  // the formatting bar must place a caret or press a button, never start a window drag.
+  // The title field and the two header buttons stop propagation of their own pointer-down
+  // so that editing the title does not move the note either.
 
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     // Counted so interactivity can be verified from a screenshot during testing.
@@ -147,6 +162,25 @@ export default function NoteWindow() {
     void window.noteApi.setDisplayOnStartup(!displayOnStartup)
   }, [displayOnStartup])
 
+  // --- content and ink -------------------------------------------------------
+
+  /**
+   * Every document change goes to the main process, which debounces it and writes it
+   * through the Phase 3 autosave queue. The renderer never touches a file.
+   */
+  const handleContentChange = useCallback((next: TipTapDoc) => {
+    window.noteApi.setContent(next)
+  }, [])
+
+  /**
+   * The whole-note ink is kept locally as well as sent: the main process stores it but
+   * does not echo a note state back for every edit, so the choice has to survive here.
+   */
+  const handleInkChange = useCallback((ink: string) => {
+    setInkChoice(ink)
+    window.noteApi.setInk(ink)
+  }, [])
+
   const attachment = state?.attachment ?? null
   const statusLabel = attachment
     ? attachment.attached
@@ -156,14 +190,15 @@ export default function NoteWindow() {
 
   return (
     <div className="stage">
-      <div
-        className="note"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={stopDrag}
-        onPointerCancel={stopDrag}
-      >
-        <div className="note__header">
+      <div className="note">
+        <div
+          className="note__header"
+          title="Drag the heading to move - drag an edge or corner to resize"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopDrag}
+          onPointerCancel={stopDrag}
+        >
           <input
             className="note__title"
             value={titleValue}
@@ -208,13 +243,15 @@ export default function NoteWindow() {
 
         <div className="note__body">
           {state ? (
-            textFromDoc(state.note.content)
-              .split('\n')
-              .map((line, index) => <p key={index}>{line}</p>)
+            <NoteEditor
+              doc={state.note.content}
+              inkColour={inkChoice ?? inkFromStyle(state.note.style)}
+              onChange={handleContentChange}
+              onInkChange={handleInkChange}
+            />
           ) : (
             <p className="note__hint">Summoning the parchment...</p>
           )}
-          <p className="note__hint">Drag the heading to move - drag an edge or corner to resize.</p>
         </div>
 
         <div className="note__footer">

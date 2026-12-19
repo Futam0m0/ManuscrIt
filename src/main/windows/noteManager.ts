@@ -34,7 +34,8 @@ import {
   type PersistedNote,
   type ResizeDirection
 } from '../../shared/notes'
-import { docFromText, type NoteMeta } from '../../shared/noteFile'
+import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFile'
+import { withInk } from '../../shared/richText'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
 import type { NoteRepository } from '../storage/noteRepository'
 
@@ -343,6 +344,32 @@ export function setDisplayOnStartup(noteId: string, value: boolean): NoteMeta | 
   if (entry && !entry.window.isDestroyed()) pushState(entry)
   notifyChanged()
   return metaFor(next)
+}
+
+/**
+ * Store a note's rich-text document. The write goes through the repository's debounced
+ * queue, so typing does not touch the disk on every keystroke.
+ *
+ * No state is pushed back to the renderer: it already holds exactly this document, and
+ * echoing it would replace the editor's content and throw the caret away mid-sentence.
+ */
+export function setNoteContent(noteId: string, content: TipTapDoc): void {
+  requireRepository().update(noteId, { content })
+}
+
+/**
+ * Change a note's whole-note default ink.
+ *
+ * Only `style.inkColour` moves: the colours stored inside the document, on individual runs
+ * of text, are part of the content and are left exactly as they are. Likewise this never
+ * rewrites any text, so it cannot disturb what the user has typed.
+ */
+export function setNoteInk(noteId: string, ink: string): void {
+  const repo = requireRepository()
+  const current = repo.get(noteId)
+  if (!current) return
+  repo.update(noteId, { style: withInk(current.style, ink) })
+  notifyChanged()
 }
 
 /** Write every pending change. Used when the application is quitting. */
