@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 4 verification harness
-date:        2026-12-19T12:50:54.089Z
+date:        2026-12-19T15:43:39.310Z
 platform:    Windows_NT 10.0.26300 (build Home)
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -8,7 +8,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
   [PASS] the app reports its storage paths
   notes       C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
   notes already present before the test: 3
-  created id=note-85bdf756-619c-49d1-92e6-cea308682ab8 320x240 @ 341,182
+  created id=note-43d460f8-52bd-4be2-815b-f4d4407056c9 320x240 @ 256,134
 
 === Test 1: the note window contains an editor and a formatting toolbar ===
   [PASS] the note renders a rich-text editor
@@ -152,14 +152,14 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 
 === Test 13: moving and resizing the desktop note still works ===
   [PASS] the note can still be moved and the move is saved
-         x 341 -> 401, y 182 -> 222
+         x 256 -> 316, y 134 -> 174
   [PASS] the note can still be resized and the size is saved
          width 320 -> 390, height 240 -> 290
   [PASS] moving and resizing did not disturb the text
   [PASS] moving and resizing did not disturb the ink
 
 === Test 14: the note is still attached to the Windows desktop ===
-  attachment: {"attached":true,"mode":"progman-interactive","host":"Progman","hostHandle":"0x10136","interactive":true}
+  attachment: {"attached":true,"mode":"progman-interactive","host":"Progman","hostHandle":"0x10166","interactive":true}
   [PASS] the note reports itself attached to the desktop
   [PASS] the note remains interactive
 

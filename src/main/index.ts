@@ -33,6 +33,7 @@ import {
   setNoteInk,
   setNoteRepository
 } from './windows/noteManager'
+import { openDashboard, releaseDashboard } from './windows/dashboard'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
 import type { DeleteNoteResult, NotePaths } from '../shared/notes'
@@ -419,6 +420,24 @@ async function initialiseStorage(): Promise<void> {
   }
 }
 
+/**
+ * Whether this run wants the temporary development panel.
+ *
+ * Phase 6B3 makes the dashboard the startup window, so the panel is no longer opened by
+ * default: it is a diagnostic tool, not part of the user's application. It stays reachable
+ * through the mechanism the project already uses for development and diagnostics - a launch
+ * that asks for a remote debugging port (which the Windows verification harnesses do), or an
+ * explicit `MSN_DEV_PANEL=1` - and is then opened *alongside* the dashboard. Nothing about
+ * the panel itself changed.
+ */
+function devPanelRequested(): boolean {
+  return (
+    process.env['MSN_DEV_PANEL'] === '1' ||
+    app.commandLine.hasSwitch('remote-debugging-port') ||
+    process.argv.some((argument) => argument.startsWith('--remote-debugging-port'))
+  )
+}
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
   hardenWebContents()
@@ -428,7 +447,13 @@ app.whenReady().then(async () => {
   registerNoteIpc()
   registerDevIpc()
   registerLibraryIpc()
-  openDevPanel()
+
+  // Phase 6B3: the dashboard is the application's normal entry point. It shows the library
+  // that `initialiseStorage` has just loaded; no note window is opened automatically.
+  openDashboard()
+
+  // ...and the development panel only when this run actually asked for diagnostics.
+  if (devPanelRequested()) openDevPanel()
 
   // The dashboard is told that the library changed rather than being polled: the manager
   // already announces every create/open/close/rename/delete, so one subscription here is
@@ -437,12 +462,12 @@ app.whenReady().then(async () => {
   onNotesChanged(broadcastLibraryChanged)
 
   // Phase 3: saved notes are loaded *into memory* only. Displaying notes on startup is a
-  // later phase, so no note windows are opened here - use the development panel to open
-  // one. (`noteManager.createNote` is still available from the panel and the note `+`.)
+  // later phase, so no note windows are opened here - use the dashboard to open one.
+  // (`noteManager.createNote` is still available from the dashboard and the note `+`.)
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openDevPanel()
-  })
+  // Windows delivers a taskbar click, and a second launch attempt, as `activate`. Focusing
+  // the existing dashboard (or creating the first one) is exactly what should happen.
+  app.on('activate', () => openDashboard())
 })
 
 // Phase 2: closing the last note must NOT terminate the application. Listening for
@@ -458,6 +483,10 @@ let flushStarted = false
 app.on('before-quit', (event) => {
   if (flushStarted) return
   flushStarted = true
+  // The application is definitely going. Release the dashboard's "minimise instead of
+  // close" rule first, or the final `app.quit()` would be cancelled by its own close
+  // handler and the process would never exit.
+  releaseDashboard()
   event.preventDefault()
   console.log('[medieval-sticky-notes] flushing pending notes before quitting')
   void flushPending()

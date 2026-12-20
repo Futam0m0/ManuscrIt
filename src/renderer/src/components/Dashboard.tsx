@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LibraryNote } from '../../../shared/library'
+import EmptyState from './EmptyState'
+import NoteCard from './NoteCard'
+import SearchField from './SearchField'
+import { SEARCH_DEBOUNCE_MS, deleteOutcome, libraryView } from './dashboardModel'
+
+/** A readable message from whatever an IPC call rejected with. */
+function describe(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return typeof error === 'string' ? error : 'the request failed'
+}
+
+/**
+ * The library window (Phase 6B3).
+ *
+ * It is a *view* of the note repository, never a second one: everything it draws comes from
+ * `notes:list`, every action goes through the Phase 6B2 library API, and it holds no note
+ * data of its own. Because the main process keeps every note in memory, listing, searching,
+ * previewing and re-reading after a change are all cheap and local.
+ *
+ * Refreshing happens three ways and no more: the first listing on mount, the `notes:changed`
+ * push the main process broadcasts after every create/open/close/rename/delete, and a refresh
+ * when the window regains focus (the backstop for anything that changed while it was not
+ * looking). Typing announces nothing - `setNoteContent` deliberately does not broadcast - so
+ * no refresh arrives per keystroke, and there is no polling.
+ */
+export default function Dashboard() {
+  // `null` means "the first listing has not arrived yet". An empty array means the main
+  // process answered and the library really is empty, which is a different thing to show.
+  const [notes, setNotes] = useState<LibraryNote[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<{ note: LibraryNote; message: string } | null>(null)
+
+  // The subscriptions below close over one stable function, so the *current* query is read
+  // through a ref rather than by re-subscribing on every keystroke.
+  const queryRef = useRef(query)
+  queryRef.current = query
+
+  /** What the search box currently means to the main process: trimmed and case-folded. */
+  const currentQuery = useCallback(() => queryRef.current.trim().toLowerCase(), [])
+
+  // Monotonic sequence number for overlapping library reads so a stale response can never
+  // overwrite newer search results or error state.
+  const loadSequenceRef = useRef(0)
+
+  /** Re-read the library. Never clears what is already on screen when it fails. */
+  const load = useCallback(async (search: string) => {
+    const requestId = ++loadSequenceRef.current
+    try {
+      const listing = await window.libraryApi.list(search)
+      if (requestId !== loadSequenceRef.current) return
+      setNotes(Array.isArray(listing) ? listing : [])
+      setError(null)
+    } catch (failure) {
+      if (requestId !== loadSequenceRef.current) return
+      setError(describe(failure))
+    }
+  }, [])
+
+  // The search. Reruns when the *meaning* of the query changes, so trailing spaces and a
+  // change of letter case cost no request at all.
+  const folded = query.trim().toLowerCase()
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(folded), SEARCH_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [folded, load])
+
+  // The two live updates: the main process's change notification, and regaining focus.
+  useEffect(() => {
+    const unsubscribe = window.libraryApi.onChanged(() => void load(currentQuery()))
+    const onFocus = () => void load(currentQuery())
+    window.addEventListener('focus', onFocus)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [currentQuery, load])
+
+  /** Run an action, keeping the window usable and reporting a failure rather than hiding it. */
+  const perform = useCallback(async (work: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await work()
+    } catch (failure) {
+      setError(describe(failure))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const create = () =>
+    perform(async () => {
+      const meta = await window.libraryApi.create()
+      // `notes:create` already opens the new parchment; asking again is the same idempotent
+      // call and simply makes sure it is the window in front.
+      if (meta?.id) await window.libraryApi.open(meta.id)
+      await load(currentQuery())
+    })
+
+  const open = (id: string) =>
+    perform(async () => {
+      await window.libraryApi.open(id)
+      await load(currentQuery())
+    })
+
+  const close = (id: string) =>
+    perform(async () => {
+      // Closing only closes the window. The note and its file are kept, which is why the
+      // entry stays in the library afterwards.
+      await window.libraryApi.close(id)
+      await load(currentQuery())
+    })
+
+  const remove = (note: LibraryNote) =>
+    perform(async () => {
+      setProblem(null)
+      // The main process asks the user itself, with a native Windows dialog. There is
+      // deliberately no second confirmation here.
+      const outcome = deleteOutcome(await window.libraryApi.remove(note.meta.id))
+      if (outcome.kind === 'deleted') {
+        await load(currentQuery())
+        return
+      }
+      // Cancelling is a decision, not a failure: the note and its file are untouched, so
+      // there is nothing to report.
+      if (outcome.kind === 'cancelled') return
+      setProblem({ note, message: outcome.message })
+    })
+
+  const view = libraryView(notes, query)
+
+  return (
+    <div className="dashboard">
+      <div className="dashboard__inner">
+        <header className="dashboard__header">
+          <h1 className="dashboard__title">Medieval Sticky Notes</h1>
+          <p className="dashboard__subtitle">Your library of parchments</p>
+        </header>
+
+        <div className="dashboard__toolbar">
+          <SearchField value={query} busy={busy} onChange={setQuery} />
+          <button
+            type="button"
+            className="dash-button dash-button--primary"
+            disabled={busy}
+            aria-label="Create a new note"
+            onClick={() => void create()}
+          >
+            New note
+          </button>
+        </div>
+
+        {error ? (
+          <div className="dash-notice dash-notice--error" role="alert">
+            <p className="dash-notice__text">The library could not be read: {error}</p>
+            <button
+              type="button"
+              className="dash-button"
+              disabled={busy}
+              onClick={() => void load(currentQuery())}
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+
+        {problem ? (
+          <div className="dash-notice dash-notice--error" role="alert">
+            <p className="dash-notice__text">
+              &ldquo;{problem.note.meta.title}&rdquo; could not be deleted: {problem.message}
+            </p>
+            <div className="dash-notice__actions">
+              <button
+                type="button"
+                className="dash-button"
+                disabled={busy}
+                onClick={() => void remove(problem.note)}
+              >
+                Try again
+              </button>
+              <button type="button" className="dash-button" onClick={() => setProblem(null)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <main className="dashboard__library">
+          {view.kind === 'loading' && !error ? (
+            <p className="dashboard__status">Unrolling the archive&hellip;</p>
+          ) : null}
+
+          {view.kind === 'empty-library' ? <EmptyState busy={busy} onCreate={() => void create()} /> : null}
+
+          {view.kind === 'no-results' ? (
+            <p className="dashboard__status dashboard__status--muted" role="status">
+              No notes match &ldquo;{view.query}&rdquo;. Clear the search to see the whole library.
+            </p>
+          ) : null}
+
+          {view.kind === 'notes' ? (
+            <ul className="dash-grid">
+              {view.notes.map((note) => (
+                <NoteCard
+                  key={note.meta.id}
+                  note={note}
+                  busy={busy}
+                  onOpen={open}
+                  onClose={close}
+                  onDelete={remove}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </main>
+      </div>
+    </div>
+  )
+}

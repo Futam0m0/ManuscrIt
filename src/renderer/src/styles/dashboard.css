@@ -1,0 +1,365 @@
+/*
+ * The dashboard: the library window (Phase 6B3).
+ *
+ * It is the same manuscript as a note - the parchment tones, iron-gall ink and small-caps
+ * headings are taken from `note.css` rather than re-invented - but laid out as an ordinary,
+ * resizable application window instead of a floating scrap of parchment. Only the notes are
+ * parchment-coloured cards; the window around them is a slightly lighter vellum so the
+ * cards read as paper lying on a desk.
+ *
+ * Everything is scoped to `.dashboard`, so none of this leaks into the note window or the
+ * development panel, which share the same bundle. There is no fixed height anywhere except
+ * the scrolling root, so the window can be dragged as small as its minimum without anything
+ * overflowing.
+ */
+
+.dashboard {
+  height: 100%;
+  overflow: auto;
+  padding: 26px 30px 44px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(255, 251, 236, 0.9), rgba(255, 251, 236, 0) 55%),
+    radial-gradient(circle at 95% 100%, rgba(150, 110, 60, 0.24), rgba(150, 110, 60, 0) 55%),
+    linear-gradient(160deg, #f3e8c8 0%, #ead9ae 48%, #ddce9f 100%);
+  color: #3b2a17;
+  /* The note window forbids selection; the library is text someone may want to copy. */
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dashboard__inner {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+/* --- heading --------------------------------------------------------------- */
+
+.dashboard__header {
+  border-bottom: 1px solid rgba(122, 86, 45, 0.4);
+  padding-bottom: 12px;
+}
+
+.dashboard__title {
+  margin: 0;
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant: small-caps;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  font-size: 30px;
+  line-height: 1.1;
+  color: #43301a;
+}
+
+.dashboard__subtitle {
+  margin: 3px 0 0;
+  font-family: 'EB Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 14px;
+  color: rgba(67, 48, 26, 0.8);
+}
+
+/* --- search and the toolbar ------------------------------------------------ */
+
+.dashboard__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.dash-search {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-search__label {
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4a3218;
+}
+
+.dash-search__input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(122, 86, 45, 0.55);
+  border-radius: 3px;
+  background: rgba(255, 250, 232, 0.72);
+  font-family: inherit;
+  font-size: 14px;
+  color: #3b2a17;
+}
+
+.dash-search__input::placeholder {
+  color: rgba(74, 50, 24, 0.6);
+  font-style: italic;
+}
+
+.dash-search__input:focus {
+  outline: none;
+  border-color: rgba(122, 86, 45, 0.9);
+  background: rgba(255, 252, 240, 0.95);
+  box-shadow: inset 0 0 0 1px rgba(122, 86, 45, 0.35);
+}
+
+.dash-search__hint {
+  font-size: 12px;
+  font-style: italic;
+  color: rgba(67, 48, 26, 0.72);
+}
+
+/* --- buttons --------------------------------------------------------------- */
+
+.dash-button {
+  padding: 6px 12px;
+  border: 1px solid rgba(122, 86, 45, 0.6);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.72);
+  font-family: inherit;
+  font-size: 13px;
+  color: #4a3218;
+  cursor: pointer;
+}
+
+.dash-button:hover:not(:disabled) {
+  background: rgba(255, 252, 240, 0.95);
+  border-color: rgba(122, 86, 45, 0.85);
+}
+
+.dash-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dash-button--primary {
+  background: #6b4a21;
+  border-color: #55391a;
+  color: #fdf3dd;
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+}
+
+.dash-button--primary:hover:not(:disabled) {
+  background: #7d5728;
+}
+
+.dash-button--danger {
+  border-color: rgba(140, 47, 28, 0.6);
+  background: rgba(255, 244, 240, 0.7);
+  color: #8c2f1c;
+}
+
+.dash-button--danger:hover:not(:disabled) {
+  background: #8c2f1c;
+  border-color: #6d2314;
+  color: #fdece8;
+}
+
+.dash-button--large {
+  padding: 9px 20px;
+  font-size: 15px;
+}
+
+.dash-button:focus-visible,
+.dash-search__input:focus-visible {
+  outline: 2px solid rgba(107, 74, 33, 0.75);
+  outline-offset: 1px;
+}
+
+/* --- notices --------------------------------------------------------------- */
+
+.dash-notice {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(122, 86, 45, 0.5);
+  border-radius: 3px;
+  background: rgba(255, 250, 232, 0.8);
+}
+
+.dash-notice--error {
+  border-color: rgba(140, 47, 28, 0.55);
+  background: rgba(255, 240, 236, 0.85);
+}
+
+.dash-notice__text {
+  margin: 0;
+  font-size: 13px;
+  color: #6d2314;
+}
+
+.dash-notice__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* --- the library ----------------------------------------------------------- */
+
+.dashboard__library {
+  margin-top: 20px;
+}
+
+.dashboard__status {
+  margin: 4px 0 0;
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 15px;
+  font-style: italic;
+  color: rgba(67, 48, 26, 0.85);
+}
+
+.dashboard__status--muted {
+  color: rgba(67, 48, 26, 0.78);
+}
+
+.dash-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+/* --- a note card ----------------------------------------------------------- */
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-left: 3px solid rgba(122, 86, 45, 0.6);
+  border-radius: 3px;
+  background: linear-gradient(150deg, #f6ead0 0%, #efe0b8 55%, #e6d5a6 100%);
+  box-shadow: 0 1px 3px rgba(96, 64, 28, 0.22);
+}
+
+.dash-card__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dash-card__title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-size: 17px;
+  font-weight: 700;
+  color: #43301a;
+}
+
+.dash-card__state {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 248, 225, 0.6);
+  font-size: 11.5px;
+  color: rgba(74, 50, 24, 0.85);
+}
+
+.dash-card__state--open {
+  border-color: rgba(63, 90, 36, 0.55);
+  background: rgba(106, 141, 74, 0.25);
+  color: #3f5a24;
+  font-weight: 700;
+}
+
+.dash-card__excerpt {
+  margin: 0;
+  flex: 1 1 auto;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #3b2a17;
+  /* Three lines at most, so cards in a row stay the same height whatever the note says. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dash-card__excerpt--empty {
+  color: rgba(74, 50, 24, 0.7);
+}
+
+.dash-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(122, 86, 45, 0.4);
+}
+
+.dash-card__when {
+  font-size: 11.5px;
+  color: rgba(74, 50, 24, 0.78);
+}
+
+.dash-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dash-card__actions .dash-button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+/* --- the empty library ----------------------------------------------------- */
+
+.dash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 34px 22px 30px;
+  border: 1px solid rgba(122, 86, 45, 0.4);
+  border-radius: 3px;
+  background: rgba(255, 249, 231, 0.55);
+}
+
+.dash-empty__rule {
+  width: 120px;
+  height: 9px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(122, 86, 45, 0.75) 0 2px, rgba(122, 86, 45, 0) 2.5px),
+    linear-gradient(90deg, rgba(122, 86, 45, 0) 0%, rgba(122, 86, 45, 0.5) 22%, rgba(122, 86, 45, 0) 45%),
+    linear-gradient(270deg, rgba(122, 86, 45, 0) 0%, rgba(122, 86, 45, 0.5) 22%, rgba(122, 86, 45, 0) 45%);
+}
+
+.dash-empty__heading {
+  margin: 0;
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, serif;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-size: 22px;
+  font-weight: 700;
+  color: #43301a;
+}
+
+.dash-empty__text {
+  margin: 0;
+  max-width: 54ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: rgba(59, 42, 23, 0.9);
+}
+
+.dash-empty .dash-button--primary {
+  margin-top: 8px;
+}

@@ -5,25 +5,21 @@ notes directly on the desktop** — living with the desktop itself, sitting *beh
 ordinary application windows, and still fully **interactive** (clickable, draggable,
 closable).
 
-> **Status: Phase 5 — illuminated initials.**
-> Each parchment note now holds a **rich-text editor**. Text can be typed and formatted
-> (bold, italic, underline, strikethrough, bullet and numbered lists), given one of four
-> bundled manuscript fonts, and inked in one of eight manuscript colours — either as the
-> note's whole-note ink or on a single selection. The document is stored as **structured
-> TipTap JSON** (never HTML) by the same debounced autosave queue that saves positions,
-> so formatting survives closing, reopening and restarting the application.
+> **Status: Phase 6B3 — Dashboard / Note Library.**
+> Starting the application now opens the **Medieval Sticky Notes Dashboard** — a normal,
+> framed Windows window showing your library of saved parchments, ordered by last edited
+> time. From the dashboard you can search titles and full note text, create a new note
+> (which opens immediately on the desktop), open or bring forward an existing note, close
+> a note window without deleting its file, or permanently delete a note after a native
+> Windows confirmation dialog. Clicking the dashboard's native `×` button minimises it to
+> the taskbar rather than quitting; clicking the taskbar icon restores it.
 >
-> A note can now open with a genuine **illuminated initial** — the decorated first letter
-> of a medieval manuscript — in **four colour treatments** (red and gold, blue and gold,
-> green and gold, gold), three sizes and three decorative manuscript faces, either on the
-> **first letter of the note**, on the **first letter of every paragraph**, or switched
-> **off**. The letter itself is never replaced: it stays ordinary editable text, and the
-> decoration is drawn over it at render time and stored as a per-note setting.
->
-> Everything remains local: no internet connection, database server, account, cloud
-> service or paid extension is involved. It is still intentionally **not** a dashboard, a
-> searchable collection or an always-on-top sticky-note app, and saved notes are **not**
-> yet displayed automatically at startup.
+> Each parchment note holds a **rich-text editor** (bold, italic, underline, strikethrough,
+> bullet and numbered lists, four bundled manuscript fonts, eight manuscript inks, and
+> render-time **illuminated initials**) stored as **structured TipTap JSON** by the
+> debounced atomic autosave queue. Everything remains local — no internet connection,
+> database server, account, cloud service or paid extension — and saved notes are **not**
+> yet displayed automatically on the desktop at startup.
 
 ---
 
@@ -182,6 +178,36 @@ recorded test results.
 
 ---
 
+## What Phase 6B3 adds
+
+1. **A user-facing Dashboard / Note Library.** On normal startup the application opens a
+   single, ordinary framed Windows window (`?dashboard=1`) instead of the temporary
+   development panel, displaying every saved note from the in-memory repository ordered
+   newest first (`updatedAt` descending). Saved note windows are still not auto-opened at
+   startup.
+2. **Singleton window & taskbar lifecycle.** Re-activating the application focuses the
+   existing dashboard rather than creating a duplicate. Clicking the dashboard's native `×`
+   button **minimises it to the taskbar** rather than destroying it; the app stays
+   resident (even when all note windows are closed), and the taskbar icon restores and
+   focuses the dashboard. No system tray icon is added.
+3. **Eight focused library functions** backed by the Phase 6B2 `notes:*` IPC / `libraryApi`
+   bridge: displaying the library (with accessible text open/closed status), debounced
+   case-insensitive search across titles and full note text, creating and opening a note,
+   opening/focusing without duplicates, closing a note window without deleting its file,
+   deleting via the main process's native confirmation dialog (with inline error reporting
+   and retry on failure), `LibraryNote.excerpt` previews (italic *Empty parchment* for
+   blank notes), and a designed medieval empty-library state.
+4. **Live updates without polling.** Subscribes to `notes:changed` on mount, unsubscribes
+   on unmount, and refreshes when the dashboard regains focus as the backstop.
+5. **DevPanel preserved for diagnostics.** The temporary development panel (`?panel=1`)
+   and all `dev:*` channels remain intact and can still be opened alongside the dashboard
+   by setting `MSN_DEV_PANEL=1` or launching with `--remote-debugging-port`.
+
+See [`PHASE6B3_REPORT.md`](./PHASE6B3_REPORT.md) for the full dashboard report and
+recorded test results.
+
+---
+
 ## Tech stack
 
 | Layer | Choice |
@@ -236,7 +262,7 @@ npm start
 | `npm run build` | Type-check, then build main + preload + renderer into `out/` |
 | `npm start` | Preview the built app (`electron-vite preview`) |
 | `npm run typecheck` | TypeScript checks for the main/preload and renderer projects |
-| `npm test` | Unit tests: resize geometry, the persisted-note model, the rich-text vocabulary, the illuminated-initial vocabulary, the atomic note store, the autosave write queue and the TipTap editor (`src/**/*.test.mjs`) |
+| `npm test` | Unit tests, run as an explicit file list in `package.json`: resize geometry, the persisted-note format, the rich-text vocabulary, the illuminated-initial vocabulary, the library helpers (excerpt and search), the main-process note-library query layer, the atomic note store, the autosave write queue, the TipTap editor and the dashboard model |
 | `npm run probe` | Standalone investigation of the Windows desktop shell hierarchy (no Electron needed) |
 | `npm run dist` | Build and package a Windows installer with `electron-builder` |
 
@@ -322,6 +348,25 @@ checks the fallbacks; and confirms two notes keep independent initials. It also 
 screenshot of each mode and colour treatment into `scripts/screenshots/`. The recorded run
 finished **108 passed, 0 failed**; the transcript is in `scripts/phase5-results.txt`.
 
+## Verifying Phase 6B3 on Windows
+
+The Phase 6B3 harness verifies normal startup (dashboard only, framed window, singleton,
+X-minimise to taskbar, taskbar restore, and residency with zero notes open), drives the
+real Dashboard UI over CDP (display, ordering, search across titles and full text,
+create, open without duplicates, close without deleting, reopen, delete cancel/confirm
+against the native Windows dialog, italic *Empty parchment*, `notes:changed` and focus
+refresh, resize without overflow, desktop attachment), and checks the empty-library and
+deletion-failure states against the compiled renderer bundle:
+
+```powershell
+npm run build
+node scripts/verify-phase6b3.mjs
+```
+
+The recorded run finished **38 passed, 0 failed**; the transcript is in
+`scripts/phase6b3-results.txt` and the full details are in
+[`PHASE6B3_REPORT.md`](./PHASE6B3_REPORT.md).
+
 ---
 
 ## Project layout
@@ -331,22 +376,30 @@ src/
   main/
     index.ts                     # Electron main process: IPC registration + lifetime
     windows/
+      dashboard.ts               # singleton framed Dashboard window (X minimises to taskbar)
       noteManager.ts             # note window lifecycle: create / move / resize / close
       desktopIntegration.ts      # ALL Windows desktop-layer code lives here
+    library/
+      noteLibrary.ts             # Electron-free library listing & search over the repository
     storage/
       noteStore.ts               # atomic per-note JSON files inside the storage folder
       noteRepository.ts          # in-memory registry + debounced autosave
       writeQueue.ts              # debounced, serialised write queue (no imports)
   preload/
-    index.ts                     # contextBridge API (noteApi + devApi) - the only bridge
+    index.ts                     # contextBridge API (noteApi + devApi + libraryApi)
   renderer/
     index.html                   # CSP + root element
     src/
       main.tsx                   # React entry point (+ the bundled font faces)
-      App.tsx
+      App.tsx                    # query routing: ?dashboard=1, ?panel=1, or note window
       components/
+        Dashboard.tsx            # the user-facing Dashboard / Note Library
+        NoteCard.tsx             # one library entry (title, status, excerpt, actions)
+        SearchField.tsx          # archive search input
+        EmptyState.tsx           # medieval empty-library state
+        dashboardModel.ts        # pure view-state & delete-outcome logic + unit tests
         NoteWindow.tsx           # the parchment note: drag, resize, rename, close
-        DevPanel.tsx             # temporary Phase 3 development controls
+        DevPanel.tsx             # temporary Phase 3 development controls (diagnostic)
       editor/
         extensions.ts            # the TipTap extension list (the only place it is declared)
         illuminatedInitials.ts   # the initial as a ProseMirror decoration (never stored)
@@ -357,9 +410,11 @@ src/
         note.css                 # aged-parchment visual design + resize handles
         editor.css               # editor content + formatting-bar styling
         dev.css                  # development-panel styling
+        dashboard.css            # medieval manuscript dashboard styling
       types/global.d.ts          # renderer-side types for the preload API
   shared/
     notes.ts                     # note model, size limits, resize directions, IPC types
+    library.ts                   # LibraryNote, excerpt and search helpers (no imports)
     noteFile.ts                  # the persisted note format + document helpers (no imports)
     noteFile.test.mjs            # unit tests for the persisted note format
     richText.ts                  # ink palette, font list, formatting reader (no imports)
@@ -370,10 +425,13 @@ src/
     resize.test.mjs              # unit tests for resize.ts
 scripts/
   probe-desktop.cjs              # Windows hierarchy investigation tool
+  dashboard-render-check.mjs     # built-bundle dashboard render verification (jsdom)
   verify-phase2.ps1              # automated replay of the Phase 2 manual test plan
   verify-phase3.mjs              # automated replay of the Phase 3 manual test plan (CDP)
   verify-phase4.mjs              # automated replay of the Phase 4 manual test plan (CDP)
   verify-phase5.mjs              # automated replay of the Phase 5 manual test plan (CDP)
+  verify-phase6b2.mjs            # automated Phase 6B2 library API verification (CDP)
+  verify-phase6b3.mjs            # automated Phase 6B3 dashboard verification (CDP + Win32)
   screenshots/                   # the Phase 5 mode / treatment screenshots
 ```
 
@@ -531,11 +589,13 @@ The renderer follows Electron's security recommendations:
   the main process through [`noteStore.ts`](./src/main/storage/noteStore.ts); the renderer
   can only ever name a note by **id**, and every id is validated against the note-id rules
   (`isSafeNoteId`) before it reaches the filesystem. **React can never supply a path.**
-- the renderer→main surface is two small preload bridges:
+- the renderer→main surface is three small preload bridges:
   - `noteApi` (used by a note window): `getState`, `close`, `moveBy`, `resizeStart`,
     `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `setContent`, `setInk`,
     `setInitials`, `createNote`, `onState`
-  - `devApi` (used only by the temporary development panel): `createNote`, `listNotes`,
+  - `libraryApi` (used by the dashboard): `list`, `create`, `open`, `close`, `remove`,
+    `onChanged`
+  - `devApi` (used only by the diagnostic development panel): `createNote`, `listNotes`,
     `openNote`, `closeNote`, `deleteNote`, `getPaths`, `getReports`, `flush`
 
 The app requests no unnecessary permissions and does not touch Explorer processes,
@@ -557,10 +617,10 @@ shell hooks, or `alwaysOnTop`.
 - **A note that is "on the desktop" is behind normal windows by design.** To interact
   with it you first show the desktop (e.g. `Win+D` or minimize windows).
 - **Saved notes are not displayed automatically at startup yet.** All saved notes are
-  loaded into memory, but automatic startup display belongs to a later phase; until then
-  they are opened through the temporary development panel.
-- **The `+` new-note control and the development panel are temporary aids**, not the
-  future dashboard.
+  loaded into memory and listed immediately in the Dashboard; automatic startup display on
+  the desktop belongs to a later phase.
+- **The development panel remains available for diagnostics** (`MSN_DEV_PANEL=1` or
+  `--remote-debugging-port`), alongside the dashboard rather than replacing it.
 - **Resizing is clamped** to 180×140 … 900×700 CSS pixels (`NOTE_LIMITS`).
 - **`Backups/` is created but empty.** Backups, migration and repair are later phases.
 - **The editor is deliberately a note editor, not a word processor.** Only bold, italic,

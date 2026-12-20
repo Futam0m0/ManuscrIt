@@ -13,6 +13,7 @@ import '@fontsource/medievalsharp/latin-400.css'
 import './styles/note.css'
 import './styles/editor.css'
 import './styles/dev.css'
+import './styles/dashboard.css'
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>

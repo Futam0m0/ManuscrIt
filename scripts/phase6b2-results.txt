@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 6B2 verification harness (main-process library API)
-date:        2026-12-19T12:49:10.888Z
+date:        2026-12-19T15:42:23.603Z
 platform:    Windows_NT 10.0.26300
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -25,13 +25,13 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          2026-12-19T11:30:39.816Z | 2026-12-19T11:30:16.972Z | 2026-12-19T07:57:54.978Z
 
 === Test 3: creating notes through the library API ===
-  created #1 id=note-39cca200-edae-4b0d-a152-91bf3dca3a0f title="Parchment 1" open=true
-  created #2 id=note-f1512748-d4d5-4484-b496-9f9ad06ae687 title="Parchment 2" open=true
-  created #3 id=note-4eed69c8-149f-4147-a352-86065754d182 title="Parchment 3" open=true
+  created #1 id=note-2a4a77d7-3753-45c7-bae7-34e3ad9c2137 title="Parchment 1" open=true
+  created #2 id=note-664732d3-9361-4cd5-be82-d31c6465e216 title="Parchment 2" open=true
+  created #3 id=note-f602fba2-2888-4a8e-a310-1ee3cbb496de title="Parchment 3" open=true
   [PASS] three notes were created
-         note-39cca200-edae-4b0d-a152-91bf3dca3a0f, note-f1512748-d4d5-4484-b496-9f9ad06ae687, note-4eed69c8-149f-4147-a352-86065754d182
+         note-2a4a77d7-3753-45c7-bae7-34e3ad9c2137, note-664732d3-9361-4cd5-be82-d31c6465e216, note-f602fba2-2888-4a8e-a310-1ee3cbb496de
   [PASS] create() returns enough for the dashboard to follow the new note
-         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f","note-f1512748-d4d5-4484-b496-9f9ad06ae687","note-4eed69c8-149f-4147-a352-86065754d182"]
+         ["note-2a4a77d7-3753-45c7-bae7-34e3ad9c2137","note-664732d3-9361-4cd5-be82-d31c6465e216","note-f602fba2-2888-4a8e-a310-1ee3cbb496de"]
   [PASS] each new note has its own file on disk
          files=6 (was 3)
   [PASS] a new note is shown on the desktop
@@ -42,14 +42,14 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 === Test 4: searching by title ===
   [PASS] the note to rename has a window to rename it from
   [PASS] a note is found by its title
-         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f"]
+         ["note-2a4a77d7-3753-45c7-bae7-34e3ad9c2137"]
   [PASS] the title search is case-insensitive
-         ["note-39cca200-edae-4b0d-a152-91bf3dca3a0f"]
+         ["note-2a4a77d7-3753-45c7-bae7-34e3ad9c2137"]
 
 === Test 5: searching content that lies past the end of the preview ===
   [PASS] the note to edit has a window to edit it from
   [PASS] a phrase past the end of the preview is still found
-         ["note-f1512748-d4d5-4484-b496-9f9ad06ae687"]
+         ["note-664732d3-9361-4cd5-be82-d31c6465e216"]
   [PASS] the preview really does stop before the phrase (so the search went deeper)
          excerpt="filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words filler words…"
   [PASS] the content search is case-insensitive too
@@ -72,7 +72,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
 
 === Test 8: opening a note never creates a second window for it ===
   [PASS] open() returns the note summary and marks it open
-         {"id":"note-f1512748-d4d5-4484-b496-9f9ad06ae687","title":"Parchment 2","x":377,"y":212,"width":320,"height":240,"displayOnStartup":true,"createdAt":"2026-12-19T12:49:12.013Z","updatedAt":"2026-12-19T12:49:14.281Z","open":true}
+         {"id":"note-664732d3-9361-4cd5-be82-d31c6465e216","title":"Parchment 2","x":292,"y":164,"width":320,"height":240,"displayOnStartup":true,"createdAt":"2026-12-19T15:42:24.712Z","updatedAt":"2026-12-19T15:42:27.001Z","open":true}
   [PASS] the note is displayed again
   [PASS] opening an already-open note does not open a second window
          windows=1
@@ -131,7 +131,7 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          dialog=CLICKED
   [PASS] confirming deletes the note
          {"deleted":true}
-  [PASS] only note-4eed69c8-149f-4147-a352-86065754d182.note.json was removed
+  [PASS] only note-f602fba2-2888-4a8e-a310-1ee3cbb496de.note.json was removed
   [PASS] every other note file is untouched
          files=6 (was 7)
   [PASS] the deleted note left the library
