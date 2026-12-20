@@ -14,8 +14,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWriteQueue } from './writeQueue.ts'
-import { createNoteRecord, normalizeDoc, textFromDoc } from '../../shared/noteFile.ts'
+import { NOTE_SCHEMA_VERSION, createNoteRecord, normalizeDoc, textFromDoc } from '../../shared/noteFile.ts'
 import { DEFAULT_INITIALS, initialsFromStyle, withInitials } from '../../shared/illuminatedInitials.ts'
+import { DEFAULT_PAPER, paperFromStyle, withPaper } from '../../shared/paper.ts'
+import { isSafeNoteId } from './noteStore.ts'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -104,6 +106,25 @@ function repositoryLike({ delayMs = 30, latencyMs = 0 } = {}) {
       })
       queue.schedule(id)
       return true
+    },
+    /**
+     * Exactly what `setNotePaper` in `noteManager.ts` does (Phase 6C3): an unusable id is
+     * refused before the registry is touched, a missing note is a failure rather than a
+     * throw, the untrusted appearance is normalised by the shared helper, and only the
+     * normalised appearance comes back. The write goes through the same debounced queue.
+     */
+    setPaper(id, appearance) {
+      if (!isSafeNoteId(id)) return { ok: false, error: 'not a valid note id' }
+      const note = notes.get(id)
+      if (!note) return { ok: false, error: 'no such note' }
+      const next = {
+        ...note,
+        style: withPaper(note.style, appearance),
+        updatedAt: new Date().toISOString()
+      }
+      notes.set(id, next)
+      queue.schedule(id)
+      return { ok: true, paper: paperFromStyle(next.style) }
     },
     /** What closing a note does: write what is pending, right now. */
     persist: (id) => queue.writeNow(id),
@@ -577,5 +598,254 @@ test('an unusable illuminated-initial payload falls back rather than breaking th
     chosen.illuminatedInitials,
     "every field fell back to the note's own setting"
   )
+  assert.equal(textFromDoc(reopened.content), 'Hear ye')
+})
+
+/* --- the paper appearance (Phase 6C3) -------------------------------------- */
+/*
+ * The paper appearance - its material, its edge and the five detail switches - lives on the
+ * same `style` as the ink and the illuminated initial, so it travels through the same
+ * autosave queue and the same atomic write. `noteManager.ts` owns the update, but it imports
+ * Electron and so cannot be loaded by a plain Node test; exactly as this file already mirrors
+ * `note:set-content`, `note:set-ink` and `note:set-initials`, the `setPaper` helper above
+ * reproduces `setNotePaper` line for line - including its id check and its result shape - so
+ * the manager's contract is exercised rather than mocked away.
+ *
+ * The paper fields are not a new document shape: they sit beside the existing style fields,
+ * and a note written before they existed simply has none. `paperFromStyle` reads such a note
+ * as the approved defaults (aged parchment, a straight edge, every detail off), and the first
+ * update writes the three fields without disturbing anything else.
+ */
+
+const blankDetails = { texture: false, fibres: false, ageing: false, depth: false, curl: false }
+
+test('a paper appearance update succeeds and returns the normalised appearance', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  const result = repo.setPaper('note-1', {
+    material: 'vellum',
+    edge: 'deckled',
+    details: { curl: true }
+  })
+
+  assert.equal(result.ok, true)
+  assert.equal(result.error, undefined)
+  assert.deepEqual(result.paper, {
+    material: 'vellum',
+    edge: 'deckled',
+    details: { ...blankDetails, curl: true }
+  })
+})
+
+test('the chosen material and edge are written to the file', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  repo.setPaper('note-1', { material: 'handmade-paper', edge: 'torn' })
+  await repo.flush()
+
+  const reopened = repo.reopen('note-1')
+  assert.equal(reopened.style.paperMaterial, 'handmade-paper')
+  assert.equal(reopened.style.paperEdge, 'torn')
+  assert.equal(textFromDoc(reopened.content), 'Hear ye')
+})
+
+test('every one of the five detail switches is persisted', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  repo.setPaper('note-1', {
+    material: 'aged-parchment',
+    edge: 'straight',
+    details: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
+  })
+  await repo.flush()
+
+  const details = repo.reopen('note-1').style.paperDetails
+  for (const id of ['texture', 'fibres', 'ageing', 'depth', 'curl']) {
+    assert.equal(details[id], true, `${id} was saved`)
+  }
+  assert.deepEqual(details, { texture: true, fibres: true, ageing: true, depth: true, curl: true })
+})
+
+test('a note written before the paper existed reads as the defaults, and can still be updated', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  // A Phase 5 note: a document, an ink colour and a font, and no paper fields at all.
+  await repo.create('note-1', {
+    content: paragraph('Hear ye'),
+    style: { inkColour: '#23456b', fontFamily: "'EB Garamond', Georgia, serif" }
+  })
+  await repo.flush()
+
+  const before = repo.reopen('note-1')
+  assert.equal(before.style.paperMaterial, undefined, 'the old note really has no paper field')
+  assert.deepEqual(paperFromStyle(before.style), DEFAULT_PAPER, 'it reads as aged parchment')
+
+  repo.setPaper('note-1', {
+    material: 'weathered-parchment',
+    edge: 'curled',
+    details: { ageing: true }
+  })
+  await repo.flush()
+
+  const after = repo.reopen('note-1')
+  assert.equal(after.style.paperMaterial, 'weathered-parchment')
+  assert.equal(after.style.paperEdge, 'curled')
+  assert.deepEqual(after.style.paperDetails, { ...blankDetails, ageing: true })
+  assert.equal(after.style.inkColour, '#23456b', 'and nothing else was lost')
+  assert.equal(after.style.fontFamily, "'EB Garamond', Georgia, serif")
+})
+
+test('a paper change leaves every unrelated style field alone', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', {
+    content: paragraph('Hear ye'),
+    style: {
+      inkColour: '#23456b',
+      fontFamily: "'EB Garamond', Georgia, serif",
+      pinned: true,
+      futureFlag: 'keep me'
+    }
+  })
+  repo.setInitials('note-1', { ...DEFAULT_INITIALS, mode: 'off' })
+
+  repo.setPaper('note-1', { material: 'vellum', edge: 'torn', details: { depth: true } })
+  await repo.flush()
+
+  const style = repo.reopen('note-1').style
+  assert.equal(style.inkColour, '#23456b')
+  assert.equal(style.fontFamily, "'EB Garamond', Georgia, serif")
+  assert.equal(style.pinned, true)
+  assert.equal(style.futureFlag, 'keep me', 'an unknown field is carried through untouched')
+  assert.deepEqual(style.illuminatedInitials, { ...DEFAULT_INITIALS, mode: 'off' })
+  assert.equal(style.paperMaterial, 'vellum')
+})
+
+test('an unknown material, edge or detail falls back rather than being written through', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  const result = repo.setPaper('note-1', {
+    material: 'plutonium',
+    edge: 'serrated',
+    details: { texture: 'yes', fibres: 1, curl: null }
+  })
+  await repo.flush()
+
+  assert.deepEqual(result.paper, DEFAULT_PAPER)
+  const style = repo.reopen('note-1').style
+  assert.equal(style.paperMaterial, 'aged-parchment')
+  assert.equal(style.paperEdge, 'straight')
+  assert.deepEqual(style.paperDetails, blankDetails)
+})
+
+test('a payload that is not an appearance at all leaves a valid, default parchment', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  repo.setPaper('note-1', 'vellum')
+  repo.setPaper('note-1', null)
+  repo.setPaper('note-1', { details: 'none' })
+  await repo.flush()
+
+  const reopened = repo.reopen('note-1')
+  assert.equal(reopened.style.paperMaterial, 'aged-parchment')
+  assert.equal(reopened.style.paperEdge, 'straight')
+  assert.deepEqual(reopened.style.paperDetails, blankDetails)
+  assert.equal(textFromDoc(reopened.content), 'Hear ye')
+})
+
+test('an unusable note id is rejected, and no note is written', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+  const afterCreate = repo.disk.writes
+
+  for (const id of ['', '..', '../evil', 'a/b', 'a..b', '.hidden', 'note-1 ', 'x'.repeat(129)]) {
+    assert.deepEqual(
+      repo.setPaper(id, { material: 'vellum' }),
+      { ok: false, error: 'not a valid note id' },
+      `${JSON.stringify(id)} should be refused`
+    )
+  }
+
+  await repo.flush()
+  assert.equal(repo.note('note-1').style, undefined, 'the real note was not touched')
+  assert.equal(repo.disk.writes, afterCreate, 'and nothing extra was written')
+})
+
+test('a valid id with no note is a failure, not a crash', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  assert.deepEqual(repo.setPaper('note-missing', { material: 'vellum' }), {
+    ok: false,
+    error: 'no such note'
+  })
+  assert.equal(repo.note('note-missing'), undefined, 'no note was invented')
+})
+
+test('each note keeps its own paper appearance', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('one') })
+  await repo.create('note-2', { content: paragraph('two') })
+
+  repo.setPaper('note-1', { material: 'vellum', edge: 'deckled', details: { fibres: true } })
+  repo.setPaper('note-2', { material: 'handmade-paper', edge: 'curled', details: { curl: true } })
+  await repo.flush()
+
+  assert.equal(repo.reopen('note-1').style.paperMaterial, 'vellum')
+  assert.equal(repo.reopen('note-2').style.paperMaterial, 'handmade-paper')
+  assert.deepEqual(repo.reopen('note-1').style.paperDetails, { ...blankDetails, fibres: true })
+  assert.deepEqual(repo.reopen('note-2').style.paperDetails, { ...blankDetails, curl: true })
+})
+
+test('repeated paper changes leave only the latest appearance in memory and on disk', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+  const afterCreate = repo.disk.writes
+
+  repo.setPaper('note-1', { material: 'vellum' })
+  repo.setPaper('note-1', { material: 'weathered-parchment', edge: 'torn' })
+  repo.setPaper('note-1', {
+    material: 'handmade-paper',
+    edge: 'curled',
+    details: { ageing: true, curl: true }
+  })
+
+  assert.equal(repo.note('note-1').style.paperMaterial, 'handmade-paper', 'in memory')
+  assert.equal(repo.disk.writes, afterCreate, 'the burst did not write per change')
+
+  await repo.flush()
+  const style = repo.reopen('note-1').style
+  assert.equal(style.paperMaterial, 'handmade-paper', 'on disk')
+  assert.equal(style.paperEdge, 'curled')
+  assert.deepEqual(style.paperDetails, { ...blankDetails, ageing: true, curl: true })
+})
+
+test('a paper change made while a write is in flight still lands last', async () => {
+  const repo = repositoryLike({ delayMs: 5, latencyMs: 40 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  repo.setPaper('note-1', { material: 'vellum' })
+  await wait(15) // the write for "vellum" is now in flight, holding the disk open
+
+  repo.setPaper('note-1', { material: 'handmade-paper' })
+  await repo.flush()
+
+  assert.equal(repo.reopen('note-1').style.paperMaterial, 'handmade-paper')
+})
+
+test('the paper update rides the existing autosave queue and leaves the schema version alone', async () => {
+  const repo = repositoryLike({ delayMs: 30 })
+  await repo.create('note-1', { content: paragraph('Hear ye') })
+
+  repo.setPaper('note-1', { material: 'vellum' })
+  assert.deepEqual(repo.queue.pendingKeys(), ['note-1'], 'the change was queued, not written directly')
+
+  await repo.flush()
+  const reopened = repo.reopen('note-1')
+  assert.equal(reopened.schemaVersion, NOTE_SCHEMA_VERSION)
+  assert.equal(NOTE_SCHEMA_VERSION, 1, 'the stored shape was not versioned up')
   assert.equal(textFromDoc(reopened.content), 'Hear ye')
 })

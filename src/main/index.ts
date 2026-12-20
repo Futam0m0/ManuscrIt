@@ -31,12 +31,13 @@ import {
   setNoteContent,
   setNoteInitials,
   setNoteInk,
+  setNotePaper,
   setNoteRepository
 } from './windows/noteManager'
 import { openDashboard, releaseDashboard } from './windows/dashboard'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
-import type { DeleteNoteResult, NotePaths } from '../shared/notes'
+import type { DeleteNoteResult, NotePaths, SetPaperResult } from '../shared/notes'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
 import { normalizeInk } from '../shared/richText'
@@ -173,6 +174,18 @@ function registerNoteIpc(): void {
     const noteId = noteIdForEvent(event)
     if (!noteId || !payload || typeof payload !== 'object') return
     setNoteInitials(noteId, normalizeInitials((payload as { initials?: unknown }).initials))
+  })
+
+  // Phase 6C3: the paper appearance - its material, its edge and the five detail switches.
+  // The payload is untrusted, so it is handed to the manager *unread*: normalisation happens
+  // inside the manager, through the same shared helper the vocabulary lives in, so an unknown
+  // or malformed value falls back to the approved default instead of being written through.
+  // Only the normalised appearance comes back - never the note, its document or its file.
+  ipcMain.handle('note:set-paper', (event, payload: unknown): SetPaperResult => {
+    const noteId = noteIdForEvent(event)
+    if (!noteId) return { ok: false, error: 'not a note window' }
+    if (!payload || typeof payload !== 'object') return { ok: false, error: 'invalid request' }
+    return setNotePaper(noteId, (payload as { paper?: unknown }).paper)
   })
 }
 

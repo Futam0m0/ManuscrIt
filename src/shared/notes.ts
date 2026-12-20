@@ -6,6 +6,7 @@
  */
 
 import type { PersistedNote } from './noteFile'
+import type { PaperAppearance } from './paper'
 
 /**
  * The stored note, re-exported here so the rest of the app can talk about "a note"
@@ -71,6 +72,21 @@ export interface DeleteNoteResult {
    * their mind, and the note and its file are untouched either way.
    */
   cancelled?: boolean
+}
+
+/**
+ * Result of changing a note's paper appearance (Phase 6C3).
+ *
+ * Only the *normalised* appearance is ever handed back - never the note, its document or
+ * its file - so the renderer is told what the note now looks like and nothing more. The
+ * appearance type itself lives in `paper.ts`; it is reused here rather than restated.
+ */
+export interface SetPaperResult {
+  ok: boolean
+  /** The note's normalised paper appearance after the update. */
+  paper?: PaperAppearance
+  /** Present when the update failed, or when the request was rejected. */
+  error?: string
 }
 
 /**

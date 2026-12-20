@@ -1,0 +1,66 @@
+Medieval Sticky Notes - Phase 6C3 verification harness (paper appearance persistence and IPC)
+date:        2026-12-20T08:25:57.590Z
+platform:    Windows_NT 10.0.26300
+node:        v24.22.1
+electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
+
+=== Test 1: the bridge exposes a narrow paper operation and nothing raw ===
+  [PASS] noteApi.setPaper is exposed
+         typeof = function
+  [PASS] the paper surface is a single operation that never names a note
+         paper members = ["setPaper"]
+  [PASS] no raw Node/Electron API reaches the renderer
+         {"require":"undefined","ipcRenderer":"undefined","process":"undefined"}
+  notes folder: C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
+
+=== Test 2: a note window updates its paper appearance through the IPC boundary ===
+  [PASS] the note has a window to drive
+         id=note-61cc5362-a354-4385-8499-930fd8756f33
+  [PASS] the update reports success
+         {"ok":true,"paper":{"material":"vellum","edge":"deckled","details":{"texture":false,"fibres":false,"ageing":false,"depth":false,"curl":true}}}
+  [PASS] only the normalised appearance comes back - not the note or its file
+         ["ok","paper"]
+  [PASS] the returned appearance is normalised (all five details are present)
+         {"material":"vellum","edge":"deckled","details":{"texture":false,"fibres":false,"ageing":false,"depth":false,"curl":true}}
+  [PASS] the material and edge reached the file
+         {"material":"vellum","edge":"deckled"}
+  [PASS] the detail switches reached the file
+         {"texture":false,"fibres":false,"ageing":false,"depth":false,"curl":true}
+  [PASS] the illuminated initial the note was created with survived the update
+         {"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"} (was {"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"})
+  [PASS] the schema version is unchanged
+         1
+
+=== Test 3: an unusable appearance is normalised, not written through ===
+  [PASS] an unknown material, edge and detail fall back to the approved defaults
+         {"material":"aged-parchment","edge":"straight","details":{"texture":false,"fibres":false,"ageing":false,"depth":false,"curl":false}}
+  [PASS] the fallback is what is on disk too
+         {"material":"aged-parchment","edge":"straight"}
+
+=== Test 4: a window that is not a note cannot use the paper channel ===
+  [PASS] a non-note window is refused (the note is resolved from the sender)
+         {"ok":false,"error":"not a note window"}
+  [PASS] the refused request changed no note
+         "aged-parchment"
+
+=== Test 5: the note reads its appearance back and still looks exactly the same ===
+  [PASS] note:get-state still reports the paper appearance
+         {"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"paperMaterial":"weathered-parchment","paperEdge":"torn","paperDetails":{"texture":false,"fibres":false,"ageing":true,"depth":true,"curl":false}}
+  [PASS] no paper class was added to the note (no rendering in this phase)
+         ["ProseMirror","format-toolbar","format-toolbar__appearance","format-toolbar__button","format-toolbar__button--bold","format-toolbar__button--italic","format-toolbar__button--strike","format-toolbar__button--underline","format-toolbar__divider","format-toolbar__field","format-toolbar__group","format-toolbar__group--initial","format-toolbar__initial-preview","format-toolbar__label","format-toolbar__select","format-toolbar__select--initial","format-toolbar__select--initial-mode","format-toolbar__swatch","format-toolbar__swatch--clear","illuminated-initial","illuminated-initial--medievalsharp","illuminated-initial--medium","illuminated-initial--red-gold","is-active","note","note-editor","note-editor__content","note-editor__scroll","note__action","note__body","note__close","note__footer","note__handle","note__handle--e","note__handle--n","note__handle--ne","note__handle--nw","note__handle--s","note__handle--se","note__handle--sw","note__handle--w","note__header","note__header-actions","note__startup","note__title","stage","tiptap"]
+  [PASS] the note applies exactly the same classes as before
+  [PASS] the note text is unchanged
+
+=== Test 6: each note keeps its own paper appearance ===
+  [PASS] the second note has a window
+         id=note-6242f805-70ff-476a-848a-3eb0e1e1fa17
+  [PASS] the first note was not disturbed by the second
+         {"material":"weathered-parchment","edge":"torn"}
+  [PASS] the second note has its own appearance
+         {"material":"handmade-paper","edge":"curled"}
+
+=== Cleanup: remove the notes this harness created ===
+Cleanup attempted for 2 harness-created note(s).
+Confirmed deleted: 2 of 2.
+
+=== SUMMARY: 22 passed, 0 failed ===

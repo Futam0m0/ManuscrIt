@@ -4,9 +4,11 @@ import type {
   NotePaths,
   NoteReports,
   NoteState,
-  ResizeDirection
+  ResizeDirection,
+  SetPaperResult
 } from '../../../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
+import type { PaperAppearance } from '../../../shared/paper'
 import type { LibraryNote } from '../../../shared/library'
 
 /** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
@@ -25,6 +27,8 @@ export interface NoteApi {
   setInk: (ink: string) => void
   /** Change the note's illuminated-initial settings. */
   setInitials: (initials: IlluminatedInitialsStyle) => void
+  /** Change the note's paper appearance; resolves to its normalised form. */
+  setPaper: (paper: PaperAppearance) => Promise<SetPaperResult>
   createNote: () => void
   onState: (listener: (state: NoteState) => void) => void
 }

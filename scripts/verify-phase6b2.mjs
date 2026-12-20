@@ -896,7 +896,7 @@ async function main() {
     check(
       'every noteApi method is still present',
       noteKeys ===
-        'close,createNote,getState,moveBy,onState,rename,resizeEnd,resizeMove,resizeStart,setContent,setDisplayOnStartup,setInitials,setInk',
+        'close,createNote,getState,moveBy,onState,rename,resizeEnd,resizeMove,resizeStart,setContent,setDisplayOnStartup,setInitials,setInk,setPaper',
       noteKeys
     )
     const devDelete = await app.evalPanel(

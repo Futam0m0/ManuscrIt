@@ -32,14 +32,17 @@ import {
   RESIZE_DIRECTIONS,
   type NoteState,
   type PersistedNote,
-  type ResizeDirection
+  type ResizeDirection,
+  type SetPaperResult
 } from '../../shared/notes'
 import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFile'
 import { DEFAULT_INITIALS, withInitials } from '../../shared/illuminatedInitials'
 import { withInk } from '../../shared/richText'
+import { paperFromStyle, withPaper } from '../../shared/paper'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
 import type { LibraryNote } from '../../shared/library'
 import { listLibrary, searchLibrary } from '../library/noteLibrary'
+import { isSafeNoteId } from '../storage/noteStore'
 import type { NoteRepository } from '../storage/noteRepository'
 
 /** Text a brand-new note starts with, so a fresh parchment is not just blank paper. */
@@ -409,6 +412,38 @@ export function setNoteInitials(noteId: string, initials: unknown): void {
   if (!current) return
   repo.update(noteId, { style: withInitials(current.style, initials) })
   notifyChanged()
+}
+
+/**
+ * Change a note's paper appearance: its material, its edge, and the five detail switches.
+ *
+ * Only `style.paperMaterial`, `style.paperEdge` and `style.paperDetails` ever move. The
+ * appearance arrives over IPC and is therefore untrusted, so it is normalised by the shared
+ * helper first - an unknown material, edge or detail value falls back to the approved default
+ * rather than being written through. `withPaper` spreads the rest of the style, so the ink,
+ * the font, the illuminated initials, the pinning and any future style field are carried over
+ * untouched, exactly as the ink and illuminated-initial setters do.
+ *
+ * The write goes through the repository's debounced autosave queue, so the note's in-memory
+ * state and its file stay in step without a second persistence path. Nothing is pushed back
+ * to the renderer for the same reason the ink and illuminated-initial setters stay silent:
+ * the caller already holds the value it just chose, and echoing it would fight the renderer.
+ *
+ * Only the *normalised* appearance is returned - never the note, its document or its file.
+ * An unusable id is refused before the registry is touched, and an id with no note is
+ * reported as a failure rather than throwing.
+ */
+export function setNotePaper(noteId: string, appearance: unknown): SetPaperResult {
+  if (!isSafeNoteId(noteId)) return { ok: false, error: 'not a valid note id' }
+  const repo = requireRepository()
+  const current = repo.get(noteId)
+  if (!current) return { ok: false, error: 'no such note' }
+
+  const next = repo.update(noteId, { style: withPaper(current.style, appearance) })
+  if (!next) return { ok: false, error: 'no such note' }
+
+  notifyChanged()
+  return { ok: true, paper: paperFromStyle(next.style) }
 }
 
 /** Write every pending change. Used when the application is quitting. */
