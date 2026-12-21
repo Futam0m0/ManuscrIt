@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent
+} from 'react'
 import { RESIZE_DIRECTIONS, type NoteState, type ResizeDirection } from '../../../shared/notes'
 import { initialsFromStyle } from '../../../shared/illuminatedInitials'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
+import { DEFAULT_PAPER, paperClasses, paperFromStyle } from '../../../shared/paper'
 import { inkFromStyle } from '../../../shared/richText'
 import { NoteEditor } from '../editor/NoteEditor'
+import { stainVars } from '../paperSurface'
 
 /**
  * A single frameless parchment note.
@@ -203,9 +212,23 @@ export default function NoteWindow() {
       : `NOT attached (${attachment.mode})${attachment.error ? ` - ${attachment.error}` : ''}`
     : 'checking desktop layer...'
 
+  /**
+   * The paper appearance, read straight from the stored style. There is no separate local
+   * choice here (unlike ink and initials): nothing in this phase changes the appearance, and
+   * a note with no paper fields reads as the defaults - the look it has always had. The
+   * stain anchors are derived from the note id so the ageing pattern is stable and unique.
+   */
+  const paper = state ? paperFromStyle(state.note.style) : DEFAULT_PAPER
+  const paperStainStyle = stainVars(state?.note.id ?? '') as CSSProperties
+
   return (
     <div className="stage">
       <div className="note">
+        <div
+          className={`note__paper ${paperClasses(paper)}`}
+          style={paperStainStyle}
+          aria-hidden="true"
+        />
         <div
           className="note__header"
           title="Drag the heading to move - drag an edge or corner to resize"

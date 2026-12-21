@@ -4,9 +4,9 @@
  *
  * Phase 6C3 connects the shared paper appearance to the existing note persistence and the
  * secure IPC boundary, and deliberately adds *no* user interface: there is no toolbar
- * control to click and no rendering to look at. The only honest way to exercise the new IPC
- * boundary - `note:set-paper` behind `noteApi.setPaper` - is therefore to drive the *real*
- * built application (`npx electron .`) and call it exactly as a note window would.
+ * control to click. The only honest way to exercise the new IPC boundary - `note:set-paper`
+ * behind `noteApi.setPaper` - is therefore to drive the *real* built application
+ * (`npx electron .`) and call it exactly as a note window would.
  *
  * This harness does that, and reads the note JSON back from disk afterwards, so it cannot
  * pass merely because the application says it saved something:
@@ -18,8 +18,10 @@
  *  3. An unknown material, edge or detail is normalised rather than written through.
  *  4. A window that is not a note cannot use the channel at all (the note is resolved from
  *     the sender, so a renderer can never name - or forge - a note id).
- *  5. The note looks exactly as it did: no paper class appears in the DOM before or after,
- *     and every existing style field (ink, illuminated initial) survives the update.
+ *  5. The note renders the appearance it stores: a brand-new note opens on the default paper
+ *     (aged parchment, straight edge), and after an appearance update the note is reopened and
+ *     the paper classes in the DOM match the stored material, edge and details - while every
+ *     existing style field (ink, illuminated initial) survives the update.
  *  6. `note:get-state` still reports the appearance, and the schema version is unchanged.
  *
  * Usage:
@@ -147,7 +149,10 @@ class App {
   constructor(child) {
     this.child = child
     this.panel = null
-    this.extra = []
+    // Note-window CDP connections, cached by stable CDP target id. Reusing a connection for a
+    // target that is still present avoids opening (and leaking) a fresh WebSocket on every scan
+    // - `reopenNote()` polls `noteWindows()` repeatedly, so it matters.
+    this.connections = new Map()
     this.stopped = false
   }
 
@@ -205,7 +210,14 @@ class App {
     return this.panel.evaluate(expression)
   }
 
-  /** Connect to every open note window and resolve which note each one shows. */
+  /**
+   * Connect to every open note window and resolve which note each one shows.
+   *
+   * Connections are cached by CDP *target id*: a scan reuses the connection it already has
+   * for a target that is still present, and closes and forgets the connection for a target
+   * that has disappeared. Without the cache, a polling scan such as `reopenNote()`'s would
+   * open a fresh WebSocket on every iteration and never release it.
+   */
   async noteWindows() {
     const targets = await listTargets()
     const pages = targets.filter(
@@ -215,16 +227,52 @@ class App {
         !t.url.includes('panel=1') &&
         !t.url.includes('dashboard=1')
     )
+    const liveTargetIds = new Set(pages.map((t) => t.id))
     const found = []
     for (const target of pages) {
-      const cdp = await Cdp.connect(target.webSocketDebuggerUrl)
-      this.extra.push(cdp)
+      let cdp = this.connections.get(target.id)
+      if (!cdp) {
+        cdp = await Cdp.connect(target.webSocketDebuggerUrl)
+        this.connections.set(target.id, cdp)
+      }
       const id = await cdp.evaluate(
         `(async () => { const s = await window.noteApi.getState(); return s ? s.note.id : null })()`
       )
       if (id) found.push({ id, cdp })
     }
+    // Drop any cached connection whose target is no longer a live note page.
+    for (const [targetId, cdp] of this.connections) {
+      if (!liveTargetIds.has(targetId)) {
+        cdp.close()
+        this.connections.delete(targetId)
+      }
+    }
     return found
+  }
+
+  /**
+   * Close and reopen a note, then return the window it reappears in.
+   *
+   * A note applies its stored `NoteStyle` - and therefore its paper appearance - when it is
+   * opened. `setPaper` deliberately persists without pushing state back to a renderer, so
+   * reopening is the honest way to see the appearance a note actually renders.
+   */
+  async reopenNote(noteId, timeoutMs = 12000) {
+    await this.evalPanel(`window.devApi.closeNote(${JSON.stringify(noteId)})`)
+    await sleep(600)
+    await this.evalPanel(`window.devApi.openNote(${JSON.stringify(noteId)})`)
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const found = (await this.noteWindows()).find((w) => w.id === noteId)
+      if (found) {
+        const ready = await found.cdp.evaluate(
+          `!!document.querySelector('.note-editor__content')`
+        )
+        if (ready) return found
+      }
+      await sleep(300)
+    }
+    throw new Error(`no ready window reappeared for ${noteId}`)
   }
 
   async stop() {
@@ -232,8 +280,8 @@ class App {
     // be able to call it again without double-killing the child or its task tree.
     if (this.stopped) return
     this.stopped = true
-    for (const cdp of this.extra) cdp.close()
-    this.extra = []
+    for (const cdp of this.connections.values()) cdp.close()
+    this.connections.clear()
     this.panel?.close()
     this.panel = null
     const pid = this.child.pid
@@ -307,6 +355,14 @@ async function main() {
     const textBefore = await noteWindow.cdp.evaluate('document.body.innerText')
     const styleBefore = await noteWindow.cdp.evaluate(
       `(async () => { const s = await window.noteApi.getState(); return JSON.stringify(s.note.style) })()`
+    )
+    // A note with no paper fields of its own must render the default appearance - the very
+    // look every pre-6C note had - so the paper layer starts as aged parchment / straight.
+    check(
+      'a new note renders the default paper (aged parchment, straight edge)',
+      tokensBefore.includes('paper-material--aged-parchment') &&
+        tokensBefore.includes('paper-edge--straight'),
+      tokensBefore
     )
 
     const result = await noteWindow.cdp.evaluate(
@@ -402,9 +458,9 @@ async function main() {
       JSON.stringify(untouched.style?.paperMaterial)
     )
 
-    /* ------------------------------------------------------------- read path + looks */
+    /* ------------------------------------------------------------- read path + renders */
     log('')
-    log('=== Test 5: the note reads its appearance back and still looks exactly the same ===')
+    log('=== Test 5: the note reads its appearance back and renders it ===')
     await noteWindow.cdp.evaluate(
       `window.noteApi.setPaper({ material: 'weathered-parchment', edge: 'torn', details: { ageing: true, depth: true } })`
     )
@@ -421,14 +477,27 @@ async function main() {
       state
     )
 
-    const tokensAfter = await noteWindow.cdp.evaluate(CLASS_TOKENS)
     const textAfter = await noteWindow.cdp.evaluate('document.body.innerText')
-    check(
-      'no paper class was added to the note (no rendering in this phase)',
-      !/paper-(material|edge|detail)--/.test(tokensAfter),
-      tokensAfter
+    // Phase 6C4 paints a note's stored appearance onto its paper layer when the note is
+    // *opened*, and `setPaper` persists without pushing state to the already-open window. So
+    // reopen the note to render the appearance just stored - the path a user takes when they
+    // look at the note again - and read the classes back.
+    const reopened = await app.reopenNote(meta.id)
+    const renderedTokens = await reopened.cdp.evaluate(CLASS_TOKENS)
+    const paperTokens = JSON.parse(renderedTokens).filter((token) =>
+      /^paper-(material|edge|detail)--/.test(token)
     )
-    check('the note applies exactly the same classes as before', tokensAfter === tokensBefore)
+    check(
+      'the reopened note renders exactly the stored appearance as paper classes',
+      JSON.stringify(paperTokens) ===
+        JSON.stringify([
+          'paper-detail--ageing',
+          'paper-detail--depth',
+          'paper-edge--torn',
+          'paper-material--weathered-parchment'
+        ]),
+      renderedTokens
+    )
     check('the note text is unchanged', textAfter === textBefore)
 
     /* ---------------------------------------------------------- two notes, two papers */
