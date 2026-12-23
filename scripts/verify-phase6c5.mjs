@@ -1126,9 +1126,8 @@ async function main() {
       `${boldBefore} -> ${boldAfter.pressed} -> ${boldRestored}`
     )
 
-    const readInteractions = () =>
-      small.cdp.evaluate(`Number((document.querySelector('.note__footer')?.textContent ?? '').match(/interactions:\\s*(\\d+)/)?.[1] ?? 0)`)
-    const before = await readInteractions()
+    const readWindowPos = () => small.cdp.evaluate(`({ x: window.screenX, y: window.screenY })`)
+    const posBefore = await readWindowPos()
     const dragPoint = await small.cdp.evaluate(`(() => {
       const header = document.querySelector('.note__header')
       if (!header) return null
@@ -1147,8 +1146,9 @@ async function main() {
       await small.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragPoint.x + 10, y: dragPoint.y + 6, button: 'left', buttons: 0, clickCount: 1 })
       await sleep(250)
     }
-    const after = await readInteractions()
-    check('the heading still receives the drag pointer', !!dragPoint && after > before, `${before} -> ${after}`)
+    const posAfter = await readWindowPos()
+    const moved = posAfter.x !== posBefore.x || posAfter.y !== posBefore.y
+    check('the heading still receives the drag pointer', !!dragPoint && moved, `moved: ${moved}`)
 
     const attachment = await small.cdp.evaluate(
       `(async () => { const s = await window.noteApi.getState(); return JSON.stringify(s.attachment) })()`

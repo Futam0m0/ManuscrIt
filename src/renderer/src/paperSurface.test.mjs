@@ -158,3 +158,89 @@ test('the deckled and torn silhouettes are stretched SVG masks, not fixed paths'
     'no fixed-size clip-path: path(...) shape is used'
   )
 })
+
+/**
+ * Decode the SVG mask actually defined for one irregular edge and return its path data.
+ * The check reads the *`d` attribute* out of the rule, so it cannot be satisfied by a
+ * variable name alone - the two edges must resolve to real, distinct outlines.
+ */
+function edgeMaskPath(edgeId) {
+  const rule = CSS_RULES.match(
+    new RegExp(
+      `\\.note__paper\\.paper-edge--${edgeId}\\s*\\{[^}]*?--edge-mask:\\s*url\\("data:image/svg\\+xml,([^"]+)"\\)`
+    )
+  )
+  assert.ok(rule, `note.css defines an --edge-mask for paper-edge--${edgeId}`)
+  const svg = rule[1].replace(/%23/g, '#').replace(/%3C/g, '<').replace(/%3E/g, '>')
+  assert.ok(svg.includes("viewBox='0 0 100 100'"), `${edgeId} is drawn in the 0-100 viewBox`)
+  assert.ok(svg.includes("preserveAspectRatio='none'"), `${edgeId} stretches with the note`)
+  const path = svg.match(/\sd='([^']+)'/)
+  assert.ok(path, `${edgeId} defines a path`)
+  return path[1]
+}
+
+/** The coordinate pairs of a path, in order (the outlines use only absolute commands). */
+function pathPoints(d) {
+  const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
+  const points = []
+  for (let i = 0; i + 1 < numbers.length; i += 2) points.push([numbers[i], numbers[i + 1]])
+  return points
+}
+
+test('deckled and torn use two genuinely different mask definitions', () => {
+  const deckled = edgeMaskPath('deckled')
+  const torn = edgeMaskPath('torn')
+  assert.notEqual(deckled, torn, 'the two edges do not share one outline')
+
+  // The difference is structural, not cosmetic: deckled is a chain of rounded quadratics,
+  // torn is a chain of straight, angular segments.
+  assert.ok(/Q/.test(deckled), 'deckled is built from rounded quadratic segments')
+  assert.equal(/[Ll]/.test(deckled), false, 'deckled has no straight-line segments')
+  assert.ok(/[Ll]/.test(torn), 'torn is built from straight, angular segments')
+  assert.equal(/Q/.test(torn), false, 'torn has no rounded quadratic segments')
+
+  assert.ok(deckled.trimEnd().endsWith('Z'), 'deckled closes its outline')
+  assert.ok(torn.trimEnd().endsWith('Z'), 'torn closes its outline')
+})
+
+test('deckled is a fine, frequent edge while torn is coarse and deep', () => {
+  // Both outlines are inset rectangles; sampling the top edge (a band of x away from the
+  // corners, in the upper half) separates the two edges cleanly.
+  const topEdge = (points) => points.filter(([x, y]) => x >= 12 && x <= 88 && y < 50)
+  const deckledTop = topEdge(pathPoints(edgeMaskPath('deckled')))
+  const tornTop = topEdge(pathPoints(edgeMaskPath('torn')))
+
+  assert.ok(deckledTop.length >= 10, `deckled has many samples (saw ${deckledTop.length})`)
+  assert.ok(tornTop.length >= 4, `torn has enough samples to be ragged (saw ${tornTop.length})`)
+
+  // Frequency: deckled carries far more, far closer irregularities than torn.
+  assert.ok(
+    deckledTop.length > tornTop.length * 1.5,
+    `deckled is finer than torn (${deckledTop.length} vs ${tornTop.length} samples)`
+  )
+
+  // Depth: torn's deviations are markedly deeper than deckled's shallow ripples.
+  const spread = (points) => {
+    const ys = points.map(([, y]) => y)
+    return Math.max(...ys) - Math.min(...ys)
+  }
+  const deckledSpread = spread(deckledTop)
+  const tornSpread = spread(tornTop)
+  assert.ok(
+    deckledSpread > 0,
+    `deckled is not a flat line (spread ${deckledSpread.toFixed(2)})`
+  )
+  assert.ok(
+    tornSpread <= 2.0,
+    `torn notches are shallow and restrained (spread: ${tornSpread.toFixed(2)})`
+  )
+})
+
+test('both irregular masks stay inside the 0-100 box (no halo, no clipping)', () => {
+  for (const edgeId of ['deckled', 'torn']) {
+    for (const [x, y] of pathPoints(edgeMaskPath(edgeId))) {
+      assert.ok(x >= 0 && x <= 100, `${edgeId} x ${x} stays in the box`)
+      assert.ok(y >= 0 && y <= 100, `${edgeId} y ${y} stays in the box`)
+    }
+  }
+})

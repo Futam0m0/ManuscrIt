@@ -250,7 +250,6 @@ function elementFromPointScan(cdp) {
     sample('body', '.note__body')
     sample('editor', '.note-editor__content')
     sample('toolbar', '.format-toolbar')
-    sample('footer', '.note__footer')
     return out
   })()`)
 }
@@ -756,6 +755,13 @@ async function main() {
       JSON.stringify(scan)
     )
 
+    const footerPresent = await live.cdp.evaluate(`!!document.querySelector('.note__footer')`)
+    check(
+      'the footer is completely removed from the DOM, not just visually hidden',
+      footerPresent === false,
+      `footer element present: ${footerPresent}`
+    )
+
     const grips = await live.cdp.evaluate(`(() => {
       const handles = [...document.querySelectorAll('.note__handle')]
       const se = document.querySelector('.note__handle--se')
@@ -814,11 +820,8 @@ async function main() {
       `${textBeforeEdit.length} -> ${textAfterEdit.length}`
     )
 
-    const readInteractions = () =>
-      live.cdp.evaluate(
-        `Number((document.querySelector('.note__footer')?.textContent ?? '').match(/interactions:\\s*(\\d+)/)?.[1] ?? 0)`
-      )
-    const countBeforeDrag = await readInteractions()
+    const readWindowPos = () => live.cdp.evaluate(`({ x: window.screenX, y: window.screenY })`)
+    const posBeforeDrag = await readWindowPos()
     const dragPoint = await dragPointOnHeader(live.cdp)
     if (dragPoint) {
       await live.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragPoint.x, y: dragPoint.y, button: 'none', buttons: 0 })
@@ -827,11 +830,12 @@ async function main() {
       await live.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragPoint.x + 12, y: dragPoint.y + 8, button: 'left', buttons: 0, clickCount: 1 })
       await sleep(250)
     }
-    const countAfterDrag = await readInteractions()
+    const posAfterDrag = await readWindowPos()
+    const moved = posAfterDrag.x !== posBeforeDrag.x || posAfterDrag.y !== posBeforeDrag.y
     check(
       'the heading still receives the drag pointer',
-      !!dragPoint && countAfterDrag > countBeforeDrag,
-      `${countBeforeDrag} -> ${countAfterDrag}`
+      !!dragPoint && moved,
+      `moved: ${moved}`
     )
 
     const attachment = await live.cdp.evaluate(

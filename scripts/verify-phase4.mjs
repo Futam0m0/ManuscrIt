@@ -382,13 +382,9 @@ function editorSnapshot(cdp) {
   })()`)
 }
 
-/** The drag-interaction counter the note shows in its footer. */
-function interactionCount(cdp) {
-  return cdp.evaluate(`(() => {
-    const text = document.querySelector('.note__footer')?.textContent ?? ''
-    const match = text.match(/interactions:\\s*(\\d+)/)
-    return match ? Number(match[1]) : null
-  })()`)
+/** Reads the window position. */
+function readWindowPos(cdp) {
+  return cdp.evaluate(`({ x: window.screenX, y: window.screenY })`)
 }
 
 /**
@@ -612,31 +608,61 @@ async function main() {
     /* ----------------------------------------------------- toolbar is not a drag */
     log('')
     log('=== Test 2: the toolbar and the text must never start a window drag ===')
-    const before = await interactionCount(note)
-    await pressAt(note, '.format-toolbar__label', '(the Font label, not a button)')
-    const afterToolbar = await interactionCount(note)
-    await pressAt(note, '.note-editor__content')
-    const afterEditor = await interactionCount(note)
+    const beforePos = await readWindowPos(note)
+
+    // Attempt to drag from toolbar
+    const toolbarGrab = await note.evaluate(`(() => { const el = document.querySelector('.format-toolbar__label'); return el ? { x: Math.round(el.getBoundingClientRect().left) + 2, y: Math.round(el.getBoundingClientRect().top) + 2 } : null })()`)
+    if (toolbarGrab) {
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toolbarGrab.x, y: toolbarGrab.y, button: 'none', buttons: 0 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: toolbarGrab.x, y: toolbarGrab.y, button: 'left', buttons: 1, clickCount: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toolbarGrab.x + 10, y: toolbarGrab.y + 10, button: 'left', buttons: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toolbarGrab.x + 10, y: toolbarGrab.y + 10, button: 'left', buttons: 0, clickCount: 1 })
+      await sleep(100)
+    }
+    const afterToolbarPos = await readWindowPos(note)
+
+    // Attempt to drag from editor
+    const editorGrab = await note.evaluate(`(() => { const el = document.querySelector('.note-editor__content'); return el ? { x: Math.round(el.getBoundingClientRect().left) + 20, y: Math.round(el.getBoundingClientRect().top) + 20 } : null })()`)
+    if (editorGrab) {
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: editorGrab.x, y: editorGrab.y, button: 'none', buttons: 0 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: editorGrab.x, y: editorGrab.y, button: 'left', buttons: 1, clickCount: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: editorGrab.x + 10, y: editorGrab.y + 10, button: 'left', buttons: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: editorGrab.x + 10, y: editorGrab.y + 10, button: 'left', buttons: 0, clickCount: 1 })
+      await sleep(100)
+    }
+    const afterEditorPos = await readWindowPos(note)
+
     // The heading's own drag surface: the title field and the buttons are meant to swallow
     // the press, so the pad band of the heading itself is pressed instead.
     const grab = await dragPointOnHeader(note)
     check('the heading exposes a drag surface', !!grab, `point=${JSON.stringify(grab)}`)
-    if (grab) await pressPoint(note, grab.x, grab.y)
-    const afterHeader = await interactionCount(note)
+    if (grab) {
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grab.x, y: grab.y, button: 'none', buttons: 0 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: grab.x, y: grab.y, button: 'left', buttons: 1, clickCount: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grab.x + 10, y: grab.y + 10, button: 'left', buttons: 1 })
+      await note.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grab.x + 10, y: grab.y + 10, button: 'left', buttons: 0, clickCount: 1 })
+      await sleep(100)
+    }
+    const afterHeaderPos = await readWindowPos(note)
+
+    const toolbarMoved = afterToolbarPos.x !== beforePos.x || afterToolbarPos.y !== beforePos.y
+    const editorMoved = afterEditorPos.x !== afterToolbarPos.x || afterEditorPos.y !== afterToolbarPos.y
+    const headerMoved = afterHeaderPos.x !== afterEditorPos.x || afterHeaderPos.y !== afterEditorPos.y
+
     check(
       'pressing the toolbar does not begin a drag',
-      afterToolbar === before,
-      `interactions ${before} -> ${afterToolbar}`
+      !toolbarMoved,
+      `moved: ${toolbarMoved}`
     )
     check(
       'pressing the text does not begin a drag',
-      afterEditor === before,
-      `interactions ${before} -> ${afterEditor}`
+      !editorMoved,
+      `moved: ${editorMoved}`
     )
     check(
       'pressing the heading does begin a drag (so the note can still be moved)',
-      afterHeader === before + 1,
-      `interactions ${before} -> ${afterHeader}`
+      headerMoved,
+      `moved: ${headerMoved}`
     )
 
     /* ------------------------------------------------------------------ typing */

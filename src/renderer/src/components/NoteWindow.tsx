@@ -43,8 +43,7 @@ import { PaperAppearancePopover } from './PaperAppearancePopover'
  */
 export default function NoteWindow() {
   const [state, setState] = useState<NoteState | null>(null)
-  const [interactions, setInteractions] = useState(0)
-  const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight })
+
   /** Title being typed. `null` means "show whatever is stored". */
   const [draftTitle, setDraftTitle] = useState<string | null>(null)
   /**
@@ -117,16 +116,6 @@ export default function NoteWindow() {
     paperSaved.current = paperSaveState(paperFromStyle(state.note.style))
   }, [state])
 
-  // The window is resized natively; mirror the real viewport size so the footer shows
-  // the true dimensions and to prove the content reflows with the window.
-  useEffect(() => {
-    const onResize = (): void => {
-      setSize({ width: window.innerWidth, height: window.innerHeight })
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
   // The panel closes on a press outside it, or on Escape. It is a child of `.note` and its
   // controls (and the toolbar button that opens it) keep their own pointer-downs to
   // themselves, so a press that reaches the document is by definition outside the panel.
@@ -152,8 +141,6 @@ export default function NoteWindow() {
   // so that editing the title does not move the note either.
 
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    // Counted so interactivity can be verified from a screenshot during testing.
-    setInteractions((count) => count + 1)
     if (event.button !== 0) return
     dragOrigin.current = { x: event.screenX, y: event.screenY }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -237,11 +224,6 @@ export default function NoteWindow() {
       .catch(() => setDraftTitle(null))
   }, [draftTitle, storedTitle])
 
-  const displayOnStartup = state?.note.displayOnStartup ?? true
-  const handleToggleStartup = useCallback(() => {
-    void window.noteApi.setDisplayOnStartup(!displayOnStartup)
-  }, [displayOnStartup])
-
   // --- content and ink -------------------------------------------------------
 
   /**
@@ -319,13 +301,6 @@ export default function NoteWindow() {
         settle(error instanceof Error ? error.message : 'Could not save the paper appearance.')
       })
   }, [])
-
-  const attachment = state?.attachment ?? null
-  const statusLabel = attachment
-    ? attachment.attached
-      ? `on desktop (${attachment.mode})${attachment.interactive ? ' - interactive' : ' - behind icons'}`
-      : `NOT attached (${attachment.mode})${attachment.error ? ` - ${attachment.error}` : ''}`
-    : 'checking desktop layer...'
 
   /**
    * The paper appearance on screen: the choice just made, else the one stored on the note.
@@ -425,24 +400,6 @@ export default function NoteWindow() {
             onChange={handlePaperChange}
           />
         ) : null}
-
-        <div className="note__footer">
-          <span>{statusLabel}</span>
-          <button
-            className="note__startup"
-            type="button"
-            title="Whether a later phase should show this note when the app starts"
-            aria-label="Toggle display on startup"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={handleToggleStartup}
-          >
-            startup: {displayOnStartup ? 'on' : 'off'}
-          </button>
-          <span>
-            {size.width}&times;{size.height} &middot; interactions: {interactions}
-            {state ? ` · saved ${new Date(state.note.updatedAt).toLocaleTimeString()}` : ''}
-          </span>
-        </div>
 
         {RESIZE_DIRECTIONS.map((direction) => (
           <div
