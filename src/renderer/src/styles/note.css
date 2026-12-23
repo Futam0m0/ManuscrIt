@@ -497,3 +497,174 @@ body {
   background: rgba(255, 248, 225, 0.85);
 }
 
+/* --- paper appearance popover ---------------------------------------------- */
+/*
+ * The panel is a child of `.note`, never of the formatting bar: the bar lives inside
+ * `.note__body`, which clips its overflow, so a panel drawn there could not reach past it.
+ * Bounded by the note's own box, it can never leave the note, never reach past the
+ * transparent window, and never intercept anything outside itself.
+ *
+ * It opens *directly below the bar* rather than covering it. The bar is ~80px of a 216px note
+ * and wraps to several rows, and one of the controls on it - the paper button - is the panel's
+ * own toggle, so a panel that covered the bar would cover the button that closes it. Naming the
+ * bar as an anchor (`anchor-name` in editor.css) does this in pure CSS: `top` tracks the bar as
+ * the note is resized or the bar rewraps. `top` and `bottom` together give the panel a definite
+ * height - everything from the bar down to 8px above the note's bottom edge - so the contents
+ * scroll inside it rather than spilling out, which is what the 180x140 minimum note needs.
+ * (`anchor()` is only valid in the inset properties, hence the bottom inset rather than a
+ * `max-height`.)
+ *
+ * `z-index: 4` sits above the resize grips (`z-index: 3`). Nothing is inset from the left or
+ * right by less than 8px, so no grip band is ever covered; the panel is present only while it
+ * is open, so even the bottom grips are clear once it closes.
+ */
+.paper-popover {
+  position: absolute;
+  z-index: 4;
+  /* Where the formatting bar ends. The fallback is the old full-note inset, used only on an
+     engine without anchor positioning - Electron 45's Chromium has it (checked at runtime). */
+  top: anchor(--paper-toolbar bottom, 8px);
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(96, 64, 28, 0.7);
+  border-radius: 4px;
+  background: linear-gradient(rgba(255, 252, 240, 0.98), rgba(243, 232, 205, 0.98));
+  box-shadow:
+    0 8px 20px rgba(40, 24, 8, 0.45),
+    inset 0 0 18px rgba(120, 84, 40, 0.18);
+  color: #3b2a17;
+  cursor: default;
+}
+
+.paper-popover__title {
+  margin: 0;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #4a3218;
+}
+
+.paper-popover__error {
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid rgba(150, 60, 40, 0.5);
+  border-radius: 3px;
+  background: rgba(180, 60, 40, 0.14);
+  font-size: 11px;
+  color: #7a2a1a;
+}
+
+.paper-popover__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paper-popover__heading {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(74, 50, 24, 0.75);
+}
+
+/* Two columns keep every option reachable at the narrowest note without the labels being
+   clipped; the panel scrolls if the rows do not all fit. */
+.paper-popover__grid,
+.paper-popover__toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.paper-popover__option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.5);
+  font: inherit;
+  font-size: 10px;
+  color: #4a3218;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paper-popover__option:hover {
+  background: rgba(255, 248, 225, 0.9);
+}
+
+.paper-popover__option.is-selected {
+  border-color: rgba(96, 64, 28, 0.9);
+  background: rgba(120, 84, 40, 0.28);
+  box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
+}
+
+/* A miniature of the note's own paper layer: the shared material/edge classes paint it, so a
+   swatch and the note can never drift apart. */
+.paper-popover__swatch {
+  position: relative;
+  inset: auto;
+  z-index: 0;
+  display: block;
+  height: 22px;
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+.paper-popover__toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 3px;
+  background: rgba(255, 248, 225, 0.5);
+  font: inherit;
+  font-size: 10px;
+  color: #4a3218;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paper-popover__toggle:hover {
+  background: rgba(255, 248, 225, 0.9);
+}
+
+.paper-popover__toggle.is-on {
+  border-color: rgba(96, 64, 28, 0.9);
+  background: rgba(120, 84, 40, 0.28);
+  box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
+}
+
+.paper-popover__tick {
+  flex: 0 0 auto;
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+  color: #3f5a24;
+}
+
+.paper-popover__option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-popover__option:focus-visible,
+.paper-popover__toggle:focus-visible {
+  outline: 2px solid rgba(96, 64, 28, 0.8);
+  outline-offset: 1px;
+}
+

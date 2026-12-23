@@ -90,6 +90,10 @@
   flex: 0 1 auto;
   max-height: max(80px, calc(100% - 32px));
   overflow-y: auto;
+  /* The paper-appearance panel opens directly below this bar and needs to know where the
+     bar ends. Naming the bar as an anchor lets `.paper-popover` (in note.css) do that in
+     pure CSS, with no measuring in JavaScript and no dependency to install. */
+  anchor-name: --paper-toolbar;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

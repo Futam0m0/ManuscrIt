@@ -29,21 +29,27 @@ interface NoteEditorProps {
   inkColour: string
   /** The note's illuminated-initial settings. */
   initials: IlluminatedInitialsStyle
+  /** True while the paper-appearance panel is open. */
+  paperOpen: boolean
   /** Every document change, for the autosave queue. */
   onChange: (doc: TipTapDoc) => void
   /** A new whole-note default ink. */
   onInkChange: (ink: string) => void
   /** New illuminated-initial settings. */
   onInitialsChange: (initials: IlluminatedInitialsStyle) => void
+  /** Open or close the paper-appearance panel. */
+  onTogglePaper: () => void
 }
 
 export function NoteEditor({
   doc,
   inkColour,
   initials,
+  paperOpen,
   onChange,
   onInkChange,
-  onInitialsChange
+  onInitialsChange,
+  onTogglePaper
 }: NoteEditorProps) {
   // Read once. Re-feeding a document the renderer itself produced would throw the caret
   // away on every move and resize.
@@ -94,8 +100,10 @@ export function NoteEditor({
           editor={editor}
           inkColour={inkColour}
           initials={initials}
+          paperOpen={paperOpen}
           onInkChange={onInkChange}
           onInitialsChange={onInitialsChange}
+          onTogglePaper={onTogglePaper}
         />
       ) : null}
       <EditorContent className="note-editor__scroll" editor={editor} />

@@ -1,0 +1,179 @@
+Medieval Sticky Notes - Phase 6C5B verification harness (paper appearance popover)
+date:        2026-12-23T12:18:33.114Z
+platform:    Windows_NT 10.0.26300
+node:        v24.22.1
+electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
+
+  notes folder: C:\Users\Thricey Leow\Documents\Medieval Sticky Notes\Notes
+=== Test 1: the paper-appearance toolbar button ===
+  [PASS] a note window is up with an editor
+  [PASS] the toolbar carries a paper-appearance button
+         aria-label="Paper appearance"
+  [PASS] the button uses the specified glyph (U+2767)
+         glyph = "❧"
+  [PASS] the button has the accessible name "Paper appearance"
+         Paper appearance
+  [PASS] the button carries a tooltip that identifies it
+         Paper appearance - material, edge and details
+  [PASS] the button advertises that it opens a dialog, collapsed at first
+         haspopup=dialog expanded=false
+  [PASS] the button matches the size of the existing toolbar buttons
+         paper={"width":20,"height":20} bold={"width":20,"height":20}
+  [PASS] every pre-existing formatting control is still present
+         {"bold":true,"italic":true,"underline":true,"strike":true,"bulletList":true,"noteInk":true,"selectionInk":true,"initial":true}
+  [PASS] the paper control is appended last, so no existing control changed place
+         ["Text style","format-toolbar__divider","List","format-toolbar__divider","format-toolbar__field","format-toolbar__divider","Ink colour for the selection","format-toolbar__divider","format-toolbar__field","format-toolbar__divider","Illuminated initial","format-toolbar__divider","Paper appearance"]
+  [PASS] the bar still wraps and scrolls rather than overflowing (its designed behaviour)
+         overflowY=auto clientHeight=79 scrollHeight=190
+  [PASS] the popover is not rendered until it is asked for
+
+=== Test 2: opening and closing the panel ===
+         the button is reached the way a user reaches it - the bar scrolled from 0 to 108.66666412353516
+  [PASS] pressing the button opens the panel
+         paper-popover present
+  [PASS] the panel is a labelled dialog
+         dialog / Paper appearance
+  [PASS] the button reports itself expanded while open
+         true
+  [PASS] the button shows its active state while open
+  [PASS] a press on a control inside the panel does not close it
+  [PASS] that press selected the material it landed on
+  [PASS] Escape closes the panel
+  [PASS] the button reports itself collapsed again
+         false
+  [PASS] closing the panel did not close the note
+  [PASS] the button re-opens the panel
+  [PASS] the outside press point really is outside the note and the panel
+         {"x":3,"y":3,"note":false,"inPanel":false}
+  [PASS] a press outside the panel closes it
+  [PASS] the note is still open after an outside press
+  [PASS] pressing the button a second time closes the panel
+
+=== Test 3: the material selector ===
+  [PASS] the material grid offers the four labelled materials in order
+         ["Aged Parchment","Vellum","Weathered Parchment","Handmade Paper"]
+  [PASS] each material choice is an accessible radio
+         ["radio","radio","radio","radio"]
+  [PASS] the stored material is the one marked selected
+         ["Aged Parchment:true","Vellum:false","Weathered Parchment:false","Handmade Paper:false"]
+  [PASS] each material swatch is painted with its own material class
+         ["paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--straight","paper-popover__swatch note__paper paper-material--vellum paper-edge--straight","paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--straight","paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"]
+  [PASS] every material choice is keyboard focusable
+  [PASS] pressing a material marks it selected
+  [PASS] only one material is selected at a time
+  [PASS] the paper layer repaints immediately, without re-opening the note
+         note__paper paper-material--vellum paper-edge--straight
+  [PASS] a material choice can take keyboard focus
+  [PASS] a material choice can be activated from the keyboard
+         ["Aged Parchment:false","Vellum:false","Weathered Parchment:true","Handmade Paper:false"]
+  [PASS] the keyboard choice repaints the paper layer too
+         note__paper paper-material--weathered-parchment paper-edge--straight
+
+=== Test 4: the edge selector ===
+  [PASS] the edge grid offers the four labelled edges in order
+         ["Straight","Deckled","Torn","Curled"]
+  [PASS] each edge choice is an accessible radio
+  [PASS] pressing an edge marks it selected
+  [PASS] changing the edge keeps the material that was already chosen
+         note__paper paper-material--weathered-parchment paper-edge--torn
+  [PASS] the curled edge can be selected
+  [PASS] selecting the curled edge does NOT switch the curled-corner detail on
+         detail=false class=note__paper paper-material--weathered-parchment paper-edge--curled
+
+=== Test 5: the five independent detail switches ===
+  [PASS] the panel offers the five labelled details in order
+         ["Surface Texture","Visible Fibres","Ageing and Stains","Natural Shadows and Depth","Curled Corners"]
+  [PASS] all five details start off
+  [PASS] every detail switch is keyboard focusable
+  [PASS] turning on "Surface Texture" adds exactly its own detail class
+         pressed=["true","false","false","false","false"] class=note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture expected=true,false,false,false,false
+  [PASS] turning on "Visible Fibres" adds exactly its own detail class
+         pressed=["true","true","false","false","false"] class=note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres expected=true,true,false,false,false
+  [PASS] turning on "Ageing and Stains" adds exactly its own detail class
+         pressed=["true","true","true","false","false"] class=note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--ageing expected=true,true,true,false,false
+  [PASS] turning on "Natural Shadows and Depth" adds exactly its own detail class
+         pressed=["true","true","true","true","false"] class=note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--ageing paper-detail--depth expected=true,true,true,true,false
+  [PASS] turning on "Curled Corners" adds exactly its own detail class
+         pressed=["true","true","true","true","true"] class=note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--ageing paper-detail--depth paper-detail--curl expected=true,true,true,true,true
+  [PASS] all five details can be on at once, with the material and edge untouched
+         note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--ageing paper-detail--depth paper-detail--curl
+  [PASS] turning one detail off leaves the other four on
+         ["Surface Texture:true","Visible Fibres:true","Ageing and Stains:false","Natural Shadows and Depth:true","Curled Corners:true"]
+  [PASS] changing a detail never resets the material or the edge
+         note__paper paper-material--weathered-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--depth paper-detail--curl
+
+=== Test 6: a combined appearance previews immediately and preserves every other setting ===
+  [PASS] choosing a material leaves the edge and every detail exactly as they were
+         note__paper paper-material--handmade-paper paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--depth paper-detail--curl
+
+=== Test 7: persistence through the existing IPC and autosave ===
+  [PASS] the stored style carries the chosen material
+         {"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"paperMaterial":"handmade-paper","paperEdge":"straight","paperDetails":{"texture":true,"fibres":true,"ageing":false,"depth":true,"curl":true}}
+  [PASS] the stored style carries the chosen edge
+         {"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"paperMaterial":"handmade-paper","paperEdge":"straight","paperDetails":{"texture":true,"fibres":true,"ageing":false,"depth":true,"curl":true}}
+  [PASS] the stored details carry all five switches explicitly (a complete appearance was sent)
+         {"texture":true,"fibres":true,"ageing":false,"depth":true,"curl":true}
+  [PASS] the stored details are exactly the four that were left on
+         {"texture":true,"fibres":true,"ageing":false,"depth":true,"curl":true}
+  [PASS] the note file on disk agrees with the in-memory state
+         {"illuminatedInitials":{"mode":"note","treatment":"red-gold","size":"medium","face":"medievalsharp"},"paperMaterial":"handmade-paper","paperEdge":"straight","paperDetails":{"texture":true,"fibres":true,"ageing":false,"depth":true,"curl":true}}
+  [PASS] the schema version is untouched
+         schemaVersion=1
+  [PASS] re-opening the note restores the persisted appearance
+         note__paper paper-material--handmade-paper paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--depth paper-detail--curl
+  [PASS] the re-opened panel shows the restored selections
+         {"material":"Handmade Paper","edge":"Straight"}
+
+=== Test 8: rapid successive changes leave the last one in place ===
+  [PASS] the preview shows the last selection after a burst of changes
+         note__paper paper-material--aged-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--depth paper-detail--curl
+  [PASS] what was persisted is the last selection, not an earlier one
+         stored material = aged-parchment
+  [PASS] the burst did not disturb the detail switches
+         note__paper paper-material--aged-parchment paper-edge--straight paper-detail--texture paper-detail--fibres paper-detail--depth paper-detail--curl
+
+=== Test 9: a save the renderer can see fail is reported, not swallowed ===
+         bridge stub result: frozen:Cannot redefine property: setPaper
+  [NOTE] the exposed `noteApi` bridge is frozen by Electron, so a failing save
+         cannot be simulated end-to-end here; this check is not counted.
+
+=== Test 10: appearance state does not leak between notes ===
+  [PASS] a second note opens on its own default appearance, not the first note's
+         note__paper paper-material--aged-parchment paper-edge--straight
+  [PASS] the first note still shows its own appearance
+         note__paper paper-material--handmade-paper paper-edge--torn paper-detail--texture paper-detail--curl
+  [PASS] the first note's panel shows the first note's selections
+         {"material":"Handmade Paper","edge":"Torn"}
+
+=== Test 11: the panel stays inside `.note` at the 180x140 minimum, scrolls, and leaves the grips usable ===
+  [PASS] the note reached its minimum supported size
+         180x140
+  [PASS] the panel is open at the minimum size
+  [PASS] the panel stays entirely inside `.note`
+         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":13,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"},{"name":"Curled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--curled"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} note={"left":12,"top":12,"right":168,"bottom":128,"width":156,"height":116}
+  [PASS] the panel stays inside the transparent window
+         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":13,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"},{"name":"Curled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--curled"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} viewport={"width":180,"height":140}
+  [PASS] the panel scrolls internally when its contents do not fit
+         overflowY=auto scrollHeight=363 clientHeight=53
+  [PASS] the panel sits above the resize grips
+  [PASS] the resize grips are still reachable (no grip is covered by the panel)
+         ["n:true","s:true","e:true","w:true","ne:true","nw:true","se:true","sw:true"]
+  [PASS] the panel still offers every control at the minimum size
+         buttons=13
+  [PASS] the panel closes cleanly at the minimum size
+
+=== Test 12: the editor, the drag surface and the formatting controls still work ===
+  [PASS] text can still be typed into the note
+         118 -> 125
+  [PASS] the existing formatting controls still respond
+         bold active = false
+  [PASS] the heading still receives the drag pointer
+         0 -> 1
+  [PASS] the note is still attached to the desktop and interactive
+         {"attached":true,"mode":"progman-interactive","host":"Progman","hostHandle":"0x10100","interactive":true}
+
+=== Cleanup: remove the notes this harness created ===
+Cleanup attempted for 2 harness-created note(s).
+Confirmed deleted: 2 of 2.
+
+=== SUMMARY: 81 passed, 0 failed ===

@@ -37,6 +37,10 @@ import {
  * The "Initial" controls set the note's illuminated initial (`style.illuminatedInitials`).
  * They only ever change how the first letter is *drawn*; the appearance controls are hidden
  * while the mode is "None" because they would have nothing to act on.
+ *
+ * The last control is the "Paper appearance" button (Phase 6C5B), which toggles the appearance
+ * panel. The panel is not a child of this bar - see `PaperAppearancePopover` - so this is the
+ * whole of the toolbar's part in it.
  */
 
 const INITIALS_SELECT = 'format-toolbar__select format-toolbar__select--initial'
@@ -48,10 +52,14 @@ interface FormatToolbarProps {
   inkColour: string
   /** The note's illuminated-initial settings. */
   initials: IlluminatedInitialsStyle
+  /** True while the paper-appearance panel is open. */
+  paperOpen: boolean
   /** Change the note's whole-note default ink. */
   onInkChange: (ink: string) => void
   /** Change the note's illuminated-initial settings. */
   onInitialsChange: (initials: IlluminatedInitialsStyle) => void
+  /** Open or close the paper-appearance panel. */
+  onTogglePaper: () => void
 }
 
 /**
@@ -100,8 +108,10 @@ export function FormatToolbar({
   editor,
   inkColour,
   initials,
+  paperOpen,
   onInkChange,
-  onInitialsChange
+  onInitialsChange,
+  onTogglePaper
 }: FormatToolbarProps) {
   // Only the toolbar subscribes to the selection, so typing does not re-render the note
   // window; `sameFormatting` keeps it from re-rendering when nothing relevant changed.
@@ -355,6 +365,32 @@ export function FormatToolbar({
             </label>
           </span>
         )}
+      </div>
+
+      <span className="format-toolbar__divider" aria-hidden="true" />
+
+      {/* The paper-appearance panel. This button only opens and closes it: the panel itself is
+          rendered by the note window as a child of `.note`, because the formatting bar sits
+          inside `.note__body`, which clips - a panel in the bar would be cut down to a row or
+          two of a small note. The press is stopped here for the same reason it is stopped
+          inside the panel: the panel closes on any press it can see, so without this the press
+          would close it and the click would open it again and the button would do nothing. */}
+      <div className="format-toolbar__group" role="group" aria-label="Paper appearance">
+        <button
+          type="button"
+          className={`format-toolbar__button format-toolbar__button--paper${
+            paperOpen ? ' is-active' : ''
+          }`}
+          aria-label="Paper appearance"
+          aria-expanded={paperOpen}
+          aria-haspopup="dialog"
+          title="Paper appearance - material, edge and details"
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={keepSelection}
+          onClick={onTogglePaper}
+        >
+          &#10087;
+        </button>
       </div>
     </div>
   )

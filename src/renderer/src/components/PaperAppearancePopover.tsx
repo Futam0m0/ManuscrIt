@@ -1,0 +1,166 @@
+import type { PointerEvent } from 'react'
+import {
+  PAPER_DETAILS,
+  PAPER_EDGES,
+  PAPER_MATERIALS,
+  paperClasses,
+  type PaperAppearance
+} from '../../../shared/paper'
+import { setMaterial, setEdge, toggleDetail } from '../paperAppearance'
+
+/**
+ * The paper-appearance panel: a material, an edge and five independent details.
+ *
+ * It is rendered by the note window as a child of `.note`, **not** of the formatting bar. The
+ * bar lives inside `.note__body`, which clips its overflow (`overflow: clip` - deliberate, so
+ * that focusing the editor can never scroll the bar out from under a press), so a panel placed
+ * in there would be clipped to the body and could never show more than a row or two on a small
+ * note. As a child of `.note` the panel is bounded by the note's own box instead: it can never
+ * leave the note, never reach past the transparent window, and never intercept anything outside
+ * itself. It scrolls internally when a note is too small to show it whole.
+ *
+ * Every choice is painted with the note's **own** paper classes - `paperClasses()` puts the
+ * shared material/edge/detail classes on a miniature of the paper layer - so a swatch in the
+ * panel and the note itself can never drift apart.
+ *
+ * The panel decides nothing: it is handed the appearance currently on screen and reports the
+ * complete appearance a press should produce. The note window owns the state, the preview and
+ * the save.
+ *
+ * `curled` (an edge) and `curl` (a detail) are deliberately offered as two separate settings:
+ * choosing the curled edge does not switch the curled corner on, and the curled corner can sit
+ * on any edge. They are the shared vocabulary's two independent axes and are never combined
+ * here either.
+ */
+
+interface PaperAppearancePopoverProps {
+  /** The appearance the note is showing right now. */
+  appearance: PaperAppearance
+  /** The problem the last save reported, if it failed; otherwise `null`. */
+  error: string | null
+  /** A new, complete appearance, to be previewed and saved. */
+  onChange: (next: PaperAppearance) => void
+}
+
+export function PaperAppearancePopover({
+  appearance,
+  error,
+  onChange
+}: PaperAppearancePopoverProps) {
+  /**
+   * Keep every press that lands in the panel to itself.
+   *
+   * The note window closes the panel on any pointer press it sees (see `NoteWindow`), and it
+   * sees a press because it listens on the document. Stopping the press here means a press on
+   * a control in the panel never reaches that listener, so choosing a material can never close
+   * the panel under the pointer. Nothing else in the panel needs this: its controls are
+   * ordinary buttons.
+   */
+  const keepPanelOpen = (event: PointerEvent<HTMLDivElement>): void => {
+    event.stopPropagation()
+  }
+
+  return (
+    <div
+      className="paper-popover"
+      role="dialog"
+      aria-label="Paper appearance"
+      onPointerDown={keepPanelOpen}
+    >
+      <p className="paper-popover__title">Paper appearance</p>
+
+      {/* A save that failed is shown, never swallowed: the note keeps its previous appearance
+          (see `NoteWindow`) while this is on screen, so the preview and the note on disk say
+          the same thing. `role="alert"` has it read out as soon as it appears. */}
+      {error ? (
+        <p className="paper-popover__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="paper-popover__section">
+        <span className="paper-popover__heading">Material</span>
+        <div className="paper-popover__grid" role="radiogroup" aria-label="Paper material">
+          {PAPER_MATERIALS.map((option) => {
+            const selected = appearance.material === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`paper-popover__option${selected ? ' is-selected' : ''}`}
+                title={`${option.label} paper`}
+                onClick={() => onChange(setMaterial(appearance, option.id))}
+              >
+                <span
+                  className={`paper-popover__swatch note__paper ${paperClasses({
+                    material: option.id,
+                    edge: appearance.edge,
+                    details: {}
+                  })}`}
+                  aria-hidden="true"
+                />
+                <span className="paper-popover__option-name">{option.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="paper-popover__section">
+        <span className="paper-popover__heading">Edge</span>
+        <div className="paper-popover__grid" role="radiogroup" aria-label="Paper edge">
+          {PAPER_EDGES.map((option) => {
+            const selected = appearance.edge === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`paper-popover__option${selected ? ' is-selected' : ''}`}
+                title={`${option.label} edge`}
+                onClick={() => onChange(setEdge(appearance, option.id))}
+              >
+                <span
+                  className={`paper-popover__swatch note__paper ${paperClasses({
+                    material: appearance.material,
+                    edge: option.id,
+                    details: {}
+                  })}`}
+                  aria-hidden="true"
+                />
+                <span className="paper-popover__option-name">{option.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="paper-popover__section">
+        <span className="paper-popover__heading">Details</span>
+        <div className="paper-popover__toggles" role="group" aria-label="Paper details">
+          {PAPER_DETAILS.map((detail) => {
+            const on = appearance.details[detail.id]
+            return (
+              <button
+                key={detail.id}
+                type="button"
+                aria-pressed={on}
+                className={`paper-popover__toggle${on ? ' is-on' : ''}`}
+                title={`${detail.label}: ${on ? 'on' : 'off'}`}
+                onClick={() => onChange(toggleDetail(appearance, detail.id))}
+              >
+                <span className="paper-popover__tick" aria-hidden="true">
+                  {on ? '\u2713' : ''}
+                </span>
+                <span className="paper-popover__option-name">{detail.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
