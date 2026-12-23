@@ -98,9 +98,9 @@ export interface InitialsFaceOption {
 }
 
 /**
- * Decorative faces for the initial. Only fonts the application already bundles (and whose
- * OFL-1.1 licences are recorded in `PHASE4_REPORT.md`) are offered; the readable Georgia
- * default is deliberately not among them, because an initial is meant to be decorative.
+ * Decorative faces for the initial. Only fonts the application already bundles are
+ * offered; the readable Georgia default is deliberately not among them, because an
+ * initial is meant to be decorative.
  *
  * The `id` is also the `NOTE_FONTS` id, and the CSS class `illuminated-initial--<face>`
  * applies the matching `font-family`, so no font stack is stored here.

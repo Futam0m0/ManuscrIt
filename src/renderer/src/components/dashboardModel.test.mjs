@@ -6,7 +6,7 @@
  * Node's type stripping loads it directly - no jsdom, no React, no Electron.
  *
  * The markup, and everything that needs a real window, is covered by
- * `scripts/verify-phase6b3.mjs`, which drives the built application.
+ * `scripts/verify/dashboard.mjs`, which drives the built application.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'

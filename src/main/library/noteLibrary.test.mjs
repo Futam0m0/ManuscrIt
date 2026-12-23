@@ -10,7 +10,7 @@
  * What is *not* here, and why: opening, closing, deleting and the change notification all
  * need Electron (a `BrowserWindow`, the native confirmation dialog, `ipcRenderer`), so
  * `node --test` cannot load them. Those are checked end to end against the real application
- * by `scripts/verify-phase6b2.mjs`, which drives the same `window.libraryApi` the dashboard
+ * by `scripts/verify/dashboard.mjs`, which drives the same `window.libraryApi` the dashboard
  * will use and reads the note files back from disk.
  */
 import test from 'node:test'

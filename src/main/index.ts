@@ -302,7 +302,7 @@ function registerLibraryIpc(): void {
 }
 
 /**
- * Temporary Phase 3 development controls (see `PHASE3_REPORT.md`).
+ * Development controls for the diagnostic panel.
  *
  * These name a note by id rather than by sender, because a note that is only in memory
  * has no window. Ids are validated before they reach the filesystem, deletion requires an

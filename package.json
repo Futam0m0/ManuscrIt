@@ -9,12 +9,10 @@
   "scripts": {
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
-    "build": "npm run typecheck && electron-vite build",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
-    "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-force-exit src/shared/resize.test.mjs src/shared/noteFile.test.mjs src/shared/richText.test.mjs src/shared/illuminatedInitials.test.mjs src/shared/paper.test.mjs src/shared/library.test.mjs src/main/library/noteLibrary.test.mjs src/main/storage/writeQueue.test.mjs src/main/storage/noteStore.test.mjs src/main/storage/autosave.test.mjs src/renderer/src/editor/editor.test.mjs src/renderer/src/components/dashboardModel.test.mjs src/renderer/src/paperSurface.test.mjs src/renderer/src/paperAppearance.test.mjs",
-    "probe": "node scripts/probe-desktop.cjs",
+    "verify": "node scripts/verify/desktop.mjs && node scripts/verify/editor.mjs && node scripts/verify/dashboard.mjs && node scripts/verify/paper.mjs && node scripts/verify/smoke.mjs",
+    "build": "npm run typecheck && electron-vite build",
     "dist": "npm run build && electron-builder --win"
   },
   "dependencies": {
