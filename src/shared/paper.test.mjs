@@ -12,7 +12,10 @@
  *    must never reach a class name.
  *
  * The single most important rule here: selecting the `curled` *edge* must never switch the
- * `curl` *detail* on. The two are chosen independently.
+ * `curl` *detail* on. The two are chosen independently. `curled` stays in the *persisted*
+ * vocabulary (`PAPER_EDGES`) so an older note keeps round-tripping, but it is deliberately
+ * absent from the *selectable* list (`PAPER_EDGE_OPTIONS`): the picker offers Straight,
+ * Deckled and Torn only, and `paperEdgeSelection` reads a legacy `curled` as Straight.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,6 +26,7 @@ import {
   DEFAULT_PAPER_MATERIAL,
   PAPER_DETAILS,
   PAPER_DETAIL_IDS,
+  PAPER_EDGE_OPTIONS,
   PAPER_EDGES,
   PAPER_MATERIALS,
   isPaperDetailId,
@@ -30,6 +34,7 @@ import {
   isPaperMaterial,
   normalizePaper,
   paperClasses,
+  paperEdgeSelection,
   paperFromStyle,
   withPaper
 } from './paper.ts'
@@ -59,7 +64,7 @@ test('the material ids are unique, machine-safe and used as class-name fragments
 
 /* --------------------------------------------------------------------- edges */
 
-test('the four edges are the approved ids and labels, straight first', () => {
+test('the persisted edge vocabulary is the approved ids and labels, straight first', () => {
   assert.deepEqual(
     PAPER_EDGES.map((edge) => edge.id),
     ['straight', 'deckled', 'torn', 'curled']
@@ -69,6 +74,23 @@ test('the four edges are the approved ids and labels, straight first', () => {
     ['Straight', 'Deckled', 'Torn', 'Curled']
   )
   assert.equal(PAPER_EDGES[0].id, DEFAULT_PAPER_EDGE)
+})
+
+test('the selectable edges are Straight, Deckled and Torn - never Curled', () => {
+  assert.deepEqual(
+    PAPER_EDGE_OPTIONS.map((option) => option.id),
+    ['straight', 'deckled', 'torn']
+  )
+  assert.deepEqual(
+    PAPER_EDGE_OPTIONS.map((option) => option.label),
+    ['Straight', 'Deckled', 'Torn']
+  )
+  assert.equal(PAPER_EDGE_OPTIONS[0].id, DEFAULT_PAPER_EDGE)
+  // The legacy `curled` value is persisted but never offered as a choice.
+  assert.equal(
+    PAPER_EDGE_OPTIONS.some((option) => option.id === 'curled'),
+    false
+  )
 })
 
 test('the edge ids are unique and machine-safe', () => {
@@ -229,6 +251,28 @@ test('the curled edge never turns the curl detail on by itself', () => {
     assert.equal(paper.edge, edge.id)
     assert.equal(paper.details.curl, true)
   }
+})
+
+test('a legacy stored curled edge stays valid and keeps its own value', () => {
+  // Read straight off a note written by an earlier phase - the value must survive untouched.
+  const stored = paperFromStyle({ paperEdge: 'curled' })
+  assert.equal(stored.edge, 'curled')
+  assert.equal(isPaperEdge('curled'), true)
+  assert.equal(normalizePaper({ edge: 'curled' }).edge, 'curled')
+  // Nothing about reading it turns the curl *detail* on.
+  assert.equal(stored.details.curl, false)
+})
+
+test('paperEdgeSelection reads the stored edge as one of the three choices', () => {
+  // A selectable edge selects itself so its radio is the chosen one...
+  for (const option of PAPER_EDGE_OPTIONS) {
+    assert.equal(paperEdgeSelection(option.id), option.id)
+  }
+  // ...but the legacy `curled` edge has no silhouette, so Straight reads as selected.
+  assert.equal(paperEdgeSelection('curled'), 'straight')
+  // Anything unknown behaves the same as the missing-value default.
+  assert.equal(paperEdgeSelection(undefined), 'straight')
+  assert.equal(paperEdgeSelection('ragged'), 'straight')
 })
 
 test('normalising returns a fresh object holding only the three paper fields', () => {
@@ -488,12 +532,18 @@ test('every generated class token is from the closed vocabularies', () => {
 test('every exported vocabulary array is frozen at runtime', () => {
   assert.ok(Object.isFrozen(PAPER_MATERIALS), 'PAPER_MATERIALS is frozen')
   assert.ok(Object.isFrozen(PAPER_EDGES), 'PAPER_EDGES is frozen')
+  assert.ok(Object.isFrozen(PAPER_EDGE_OPTIONS), 'PAPER_EDGE_OPTIONS is frozen')
   assert.ok(Object.isFrozen(PAPER_DETAILS), 'PAPER_DETAILS is frozen')
   assert.ok(Object.isFrozen(PAPER_DETAIL_IDS), 'PAPER_DETAIL_IDS is frozen')
 })
 
 test('every option object inside the vocabularies is frozen', () => {
-  for (const option of [...PAPER_MATERIALS, ...PAPER_EDGES, ...PAPER_DETAILS]) {
+  for (const option of [
+    ...PAPER_MATERIALS,
+    ...PAPER_EDGES,
+    ...PAPER_EDGE_OPTIONS,
+    ...PAPER_DETAILS
+  ]) {
     assert.ok(Object.isFrozen(option), `${option.id} option is frozen`)
   }
 })

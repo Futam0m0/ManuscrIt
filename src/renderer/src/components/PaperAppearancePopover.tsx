@@ -1,9 +1,10 @@
 import type { PointerEvent } from 'react'
 import {
   PAPER_DETAILS,
-  PAPER_EDGES,
+  PAPER_EDGE_OPTIONS,
   PAPER_MATERIALS,
   paperClasses,
+  paperEdgeSelection,
   type PaperAppearance
 } from '../../../shared/paper'
 import { setMaterial, setEdge, toggleDetail } from '../paperAppearance'
@@ -27,10 +28,12 @@ import { setMaterial, setEdge, toggleDetail } from '../paperAppearance'
  * complete appearance a press should produce. The note window owns the state, the preview and
  * the save.
  *
- * `curled` (an edge) and `curl` (a detail) are deliberately offered as two separate settings:
- * choosing the curled edge does not switch the curled corner on, and the curled corner can sit
- * on any edge. They are the shared vocabulary's two independent axes and are never combined
- * here either.
+ * The edge selector offers exactly three choices - Straight, Deckled and Torn - because those
+ * are the edges that paint their own silhouette. The corner peel is the *independent* `curl`
+ * detail (`Curled Corners`), which can sit on any edge and is toggled separately. A note whose
+ * stored edge is the legacy `curled` value has no silhouette of its own, so the selector shows
+ * Straight as the effective selection (`paperEdgeSelection`) **without** rewriting what the note
+ * actually stores: the stored `curled` survives until the user picks a real edge.
  */
 
 interface PaperAppearancePopoverProps {
@@ -111,8 +114,11 @@ export function PaperAppearancePopover({
       <div className="paper-popover__section">
         <span className="paper-popover__heading">Edge</span>
         <div className="paper-popover__grid" role="radiogroup" aria-label="Paper edge">
-          {PAPER_EDGES.map((option) => {
-            const selected = appearance.edge === option.id
+          {PAPER_EDGE_OPTIONS.map((option) => {
+            // The *effective* selection: a legacy `curled` edge reads as Straight here, because
+            // it paints no silhouette. This only decides which radio looks chosen - pressing a
+            // radio still reports the real edge the note should store (`setEdge`).
+            const selected = paperEdgeSelection(appearance.edge) === option.id
             return (
               <button
                 key={option.id}

@@ -11,8 +11,11 @@
  *    payload would silently reset the edge and switch every detail off;
  *  - changing one axis leaves every other axis exactly as it was;
  *  - all five details are independent, in any combination;
- *  - the `curled` *edge* and the `curl` *detail* are two separate settings - choosing the edge
- *    never switches the corner on;
+ *  - the `curl` *detail* (Curled Corners) is a setting of its own: it can be turned on independently
+ *    of the edge, and the legacy `curled` edge - kept only so older notes round-trip - never turns
+ *    it on and is never offered as a choice;
+ *  - changing the material or a detail preserves the actual stored edge, including a legacy
+ *    `curled`; only an explicit edge selection replaces it;
  *  - anything outside the shared vocabulary falls back to the approved default rather than
  *    reaching a note;
  *  - no helper mutates the appearance it is handed.
@@ -33,7 +36,9 @@ import {
   PAPER_DETAILS,
   normalizePaper,
   paperClasses,
-  paperFromStyle
+  paperEdgeSelection,
+  paperFromStyle,
+  withPaper
 } from '../../shared/paper.ts'
 import {
   beginPaperSave,
@@ -161,22 +166,75 @@ test('toggleDetail flips exactly one switch and never resets the others', () => 
   assert.equal(twice.details.curl, true, 'other details survive a second flip')
 })
 
-/* --------------------------------------------------- curled edge != curled corner */
+/* ------------------------------------------- the legacy curled edge and the curl corner */
 
-test('the curled edge and the curled corner are two separate settings', () => {
-  const curledEdge = setEdge(appearance(), 'curled')
-  assert.equal(curledEdge.edge, 'curled')
-  assert.equal(curledEdge.details.curl, false, 'choosing the curled edge does not curl the corner')
-
+test('the curled corner detail is a setting of its own, independent of the edge', () => {
   const curledCorner = setDetail(appearance(), 'curl', true)
-  assert.equal(curledCorner.details.curl, true)
-  assert.equal(curledCorner.edge, 'straight', 'the corner can lift on a straight edge')
+  assert.equal(curledCorner.details.curl, true, 'the corner can be turned on')
+  assert.equal(curledCorner.edge, 'straight', 'and it lifts on a straight edge')
+  assert.ok(paperClasses(curledCorner).includes('paper-detail--curl'))
+})
 
-  // Both, and then each alone, still cross correctly through `paperClasses`.
-  const both = toggleDetail(curledEdge, 'curl')
-  assert.ok(paperClasses(both).includes('paper-edge--curled'))
-  assert.ok(paperClasses(both).includes('paper-detail--curl'))
-  assert.ok(!paperClasses(curledEdge).includes('paper-detail--curl'))
+test('a legacy curled edge is preserved by a material change', () => {
+  const legacy = appearance({ paperEdge: 'curled' })
+  assert.equal(legacy.edge, 'curled', 'the legacy value is read back unchanged')
+
+  const next = setMaterial(legacy, 'vellum')
+  assert.equal(next.edge, 'curled', 'the legacy edge survives a material change')
+  assert.equal(next.material, 'vellum')
+  assertComplete(next)
+})
+
+test('a legacy curled edge is preserved by toggling (or setting) any detail', () => {
+  const legacy = appearance({ paperEdge: 'curled' })
+  for (const detail of PAPER_DETAILS) {
+    const on = toggleDetail(legacy, detail.id)
+    assert.equal(on.edge, 'curled', `toggling ${detail.id} on keeps the legacy edge`)
+    assert.equal(on.details[detail.id], true)
+    const off = toggleDetail(on, detail.id)
+    assert.equal(off.edge, 'curled', `toggling ${detail.id} off keeps the legacy edge`)
+    assert.equal(setDetail(legacy, detail.id, true).edge, 'curled', `setting ${detail.id} keeps the legacy edge`)
+    assertComplete(on)
+  }
+})
+
+test('the legacy curled edge does not turn the curled-corner detail on by itself', () => {
+  const legacy = appearance({ paperEdge: 'curled' })
+  assert.equal(legacy.details.curl, false, 'reading the legacy edge never curls the corner')
+  // The corner can be turned on while the legacy edge is still stored.
+  const cornerOn = toggleDetail(legacy, 'curl')
+  assert.equal(cornerOn.edge, 'curled', 'the corner and the legacy edge coexist')
+  assert.equal(cornerOn.details.curl, true)
+  assert.ok(paperClasses(cornerOn).includes('paper-edge--curled'))
+  assert.ok(paperClasses(cornerOn).includes('paper-detail--curl'))
+})
+
+test('explicitly selecting an edge replaces the legacy curled value', () => {
+  for (const chosen of ['straight', 'deckled', 'torn']) {
+    const next = setEdge(appearance({ paperEdge: 'curled' }), chosen)
+    assert.equal(next.edge, chosen, `choosing ${chosen} replaces the legacy edge`)
+    assertComplete(next)
+  }
+})
+
+test('mapping a legacy edge to its selected radio never rewrites the appearance', () => {
+  const legacy = appearance({ paperEdge: 'curled' })
+  const snapshot = JSON.stringify(legacy)
+  // This is exactly what the picker does to decide which radio shows as chosen.
+  assert.equal(paperEdgeSelection(legacy.edge), 'straight', 'the picker reads it as Straight')
+  assert.equal(legacy.edge, 'curled', 'but the appearance still stores the legacy value')
+  assert.equal(JSON.stringify(legacy), snapshot, 'and nothing about it was mutated')
+})
+
+test('a legacy curled appearance round-trips through the helpers and back to a style', () => {
+  const legacy = appearance({ paperEdge: 'curled' })
+  // A material change, then written to a style and read back: the edge is still the legacy value.
+  const stored = withPaper({ inkColour: '#23456b' }, setMaterial(legacy, 'vellum'))
+  assert.equal(stored.paperEdge, 'curled', 'the legacy edge reaches the style')
+  const reread = paperFromStyle(stored)
+  assert.equal(reread.edge, 'curled', 'and reads back unchanged')
+  assert.equal(reread.material, 'vellum')
+  assert.equal(stored.inkColour, '#23456b', 'the unrelated field is untouched')
 })
 
 /* ------------------------------------------------------------------- fallbacks */

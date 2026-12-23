@@ -21,8 +21,8 @@
  *     control inside does *not* close; closing the panel never closes the note.
  *  3. The material selector: four labelled radios, the right one marked, an accessible
  *     selected state, keyboard activation, and an immediate repaint of the paper layer.
- *  4. The edge selector: the same, plus the rule that the `curled` *edge* never switches the
- *     `curl` *detail* on.
+ *  4. The edge selector: three labelled radios only (Straight, Deckled, Torn - never Curled),
+ *     plus the rule that the `curl` *detail* is independent of the edge.
  *  5. The five detail switches: independent, combinable, and never resetting the others.
  *  6. Immediate preview and one-setting-preserves-the-rest, without re-opening the note.
  *  7. Persistence: every change sends the *complete* appearance (`withPaper` fills in a default
@@ -39,6 +39,8 @@
  * 11. Layout at the 180x140 minimum: the panel stays inside `.note` and inside the window,
  *     scrolls internally, and leaves the resize grips reachable.
  * 12. Regression: the editor, the drag surface and the existing formatting controls still work.
+ * 13. The legacy `curled` edge: stored notes keep it, the picker reads it as Straight (it is no
+ *     longer offered), and a material/detail change preserves it while an explicit edge replaces it.
  *
  * Usage:
  *   node scripts/verify-phase6c5.mjs
@@ -311,7 +313,7 @@ async function pressPoint(cdp, point) {
  *  - the formatting bar wraps and scrolls rather than overflowing (`max-height: 80px;
  *    overflow-y: auto`), so on a default 320x240 note its last row is reached by scrolling -
  *    the note-ink select and the initials controls have always sat below the fold there; and
- *  - the panel scrolls internally when four materials, four edges and five switches do not
+ *  - the panel scrolls internally when four materials, three edges and five switches do not
  *    fit, which is exactly what the minimum 180x140 note requires.
  *
  * The press is hit-tested first and throws if it would land on something else, so a harness
@@ -719,23 +721,25 @@ async function main() {
     await pressEdge(liveNote.cdp, 'Torn')
     ui = await uiState(liveNote.cdp)
     check(
-      'the edge grid offers the four labelled edges in order',
-      JSON.stringify(ui.panel?.edges.map((e) => e.name)) === JSON.stringify(['Straight', 'Deckled', 'Torn', 'Curled']),
+      'the edge grid offers the three labelled edges in order, and never Curled',
+      JSON.stringify(ui.panel?.edges.map((e) => e.name)) === JSON.stringify(['Straight', 'Deckled', 'Torn']),
       JSON.stringify(ui.panel?.edges.map((e) => e.name))
     )
     check('each edge choice is an accessible radio', ui.panel?.edges.every((e) => e.role === 'radio'))
+    check('every edge choice is keyboard focusable', ui.panel?.edges.every((e) => e.focusable === true))
     check('pressing an edge marks it selected', ui.panel?.edges.find((e) => e.name === 'Torn')?.checked === 'true')
+    check(
+      'exactly one edge is selected at a time',
+      ui.panel?.edges.filter((e) => e.checked === 'true').length === 1,
+      JSON.stringify(ui.panel?.edges.map((e) => `${e.name}:${e.checked}`))
+    )
     check(
       'changing the edge keeps the material that was already chosen',
       ui.paperClass === `note__paper ${paperClasses({ material: 'weathered-parchment', edge: 'torn', details: {} })}`,
       ui.paperClass
     )
-
-    await pressEdge(liveNote.cdp, 'Curled')
-    ui = await uiState(liveNote.cdp)
-    check('the curled edge can be selected', ui.panel?.edges.find((e) => e.name === 'Curled')?.checked === 'true')
     check(
-      'selecting the curled edge does NOT switch the curled-corner detail on',
+      'selecting an edge never switches the Curled Corners detail on',
       ui.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
         !(ui.paperClass ?? '').includes('paper-detail--curl'),
       `detail=${ui.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${ui.paperClass}`
@@ -759,7 +763,7 @@ async function main() {
     for (let i = 0; i < 5; i++) {
       await pressDetail(liveNote.cdp, ['Surface Texture', 'Visible Fibres', 'Ageing and Stains', 'Natural Shadows and Depth', 'Curled Corners'][i])
       ui = await uiState(liveNote.cdp)
-      const classes = detailIds.map((id, j) => ((ui.paperClass ?? '').includes(`paper-detail--${id}`) ? String(j <= i) : String(j <= i)))
+      const classes = detailIds.map((id, j) => String(j <= i))
       check(
         `turning on "${ui.panel?.details[i].name}" adds exactly its own detail class`,
         (ui.panel?.details[i].pressed === 'true') === true &&
@@ -1033,7 +1037,7 @@ async function main() {
     )
     check(
       'the panel still offers every control at the minimum size',
-      smallUi.panel.tabbableControls === 13,
+      smallUi.panel.tabbableControls === 12,
       `buttons=${smallUi.panel.tabbableControls}`
     )
     await pressEscape(small.cdp)
@@ -1060,13 +1064,67 @@ async function main() {
     const textAfter = await small.cdp.evaluate(`document.querySelector('.note-editor__content').textContent`)
     check('text can still be typed into the note', focusOk === true && textAfter.length > textBefore.length, `${textBefore.length} -> ${textAfter.length}`)
 
-    const boldPressed = await small.cdp.evaluate(`(() => {
-      const bold = document.querySelector('.format-toolbar__button--bold')
-      if (!bold) return 'missing'
-      bold.click()
-      return document.querySelector('.format-toolbar__button--bold')?.classList.contains('is-active') ?? 'unknown'
+    // Bold, properly: focus the editor, put the caret in it, then confirm the control actually
+    // toggles the formatting and marks newly typed text - not merely that the button exists.
+    // The toolbar keeps the editor's selection on press (`keepSelection` calls preventDefault),
+    // and `toggleBold` re-focuses the editor through the chain, so a programmatic click is enough.
+    await small.cdp.evaluate(`(() => {
+      const el = document.querySelector('.note-editor__content')
+      el.focus()
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return document.activeElement === el
     })()`)
-    check('the existing formatting controls still respond', boldPressed !== 'missing', `bold active = ${boldPressed}`)
+    const boldBefore = await small.cdp.evaluate(
+      `document.querySelector('.format-toolbar__button--bold')?.getAttribute('aria-pressed') ?? 'missing'`
+    )
+    await small.cdp.evaluate(`document.querySelector('.format-toolbar__button--bold')?.click()`)
+    await sleep(150)
+    const boldAfter = await small.cdp.evaluate(`(() => {
+      const bold = document.querySelector('.format-toolbar__button--bold')
+      if (!bold) return { pressed: 'missing', active: 'missing' }
+      return { pressed: bold.getAttribute('aria-pressed'), active: bold.classList.contains('is-active') }
+    })()`)
+    check(
+      'the Bold control toggles the editor formatting (its pressed state changes)',
+      boldBefore !== 'missing' && boldAfter.pressed !== 'missing' && boldAfter.pressed !== boldBefore,
+      `${boldBefore} -> ${boldAfter.pressed}`
+    )
+    check(
+      'the Bold control reflects its new state visually, in step with aria-pressed',
+      boldAfter.active !== 'missing' && boldAfter.active === (boldAfter.pressed === 'true'),
+      `active=${boldAfter.active} pressed=${boldAfter.pressed}`
+    )
+
+    // With Bold on, freshly typed text must arrive as a <strong> mark in the document.
+    const strongBefore = await small.cdp.evaluate(`document.querySelectorAll('.note-editor__content strong').length`)
+    await small.cdp.send('Input.insertText', { text: 'Bold' })
+    await sleep(200)
+    const boldMark = await small.cdp.evaluate(`(() => {
+      const strongs = [...document.querySelectorAll('.note-editor__content strong')]
+      return { count: strongs.length, text: strongs.map((s) => s.textContent).join('|') }
+    })()`)
+    check(
+      'text typed while Bold is on receives a <strong> mark',
+      boldMark.count > strongBefore && boldMark.text.includes('Bold'),
+      `strongs ${strongBefore} -> ${boldMark.count} (${boldMark.text})`
+    )
+
+    // Put Bold back where it was found so the rest of the run sees the editor as it started.
+    await small.cdp.evaluate(`document.querySelector('.format-toolbar__button--bold')?.click()`)
+    await sleep(150)
+    const boldRestored = await small.cdp.evaluate(
+      `document.querySelector('.format-toolbar__button--bold')?.getAttribute('aria-pressed') ?? 'missing'`
+    )
+    check(
+      'Bold can be switched back off, returning the editor to its starting state',
+      boldRestored === boldBefore,
+      `${boldBefore} -> ${boldAfter.pressed} -> ${boldRestored}`
+    )
 
     const readInteractions = () =>
       small.cdp.evaluate(`Number((document.querySelector('.note__footer')?.textContent ?? '').match(/interactions:\\s*(\\d+)/)?.[1] ?? 0)`)
@@ -1099,6 +1157,81 @@ async function main() {
       'the note is still attached to the desktop and interactive',
       /"attached":true/.test(attachment) && /"interactive":true/.test(attachment),
       attachment
+    )
+
+    /* ------------------------------------------------------ 13. the legacy curled edge */
+    log('')
+    log('=== Test 13: a legacy curled edge is kept, read as Straight, and only replaced by a real choice ===')
+    // A note written by an earlier phase can still store `paperEdge: "curled"`. Its value has to
+    // survive every change except an explicit edge selection, and the picker must never offer it.
+    const legacyWindow = await app.applyAppearance(noteId, {
+      material: 'weathered-parchment',
+      edge: 'curled',
+      details: {}
+    })
+    const legacyStart = await uiState(legacyWindow.cdp)
+    check(
+      'a note stored with the legacy curled edge still renders with that value',
+      legacyStart.paperClass ===
+        `note__paper ${paperClasses({ material: 'weathered-parchment', edge: 'curled', details: {} })}`,
+      legacyStart.paperClass
+    )
+
+    await pressButton(legacyWindow.cdp)
+    let legacyPanel = await uiState(legacyWindow.cdp)
+    check(
+      'the picker does not offer Curled as an edge at all',
+      legacyPanel.panel?.edges.length === 3 &&
+        !(legacyPanel.panel?.edges ?? []).some((e) => e.name === 'Curled'),
+      JSON.stringify(legacyPanel.panel?.edges.map((e) => e.name))
+    )
+    check(
+      'the picker reads the legacy curled edge as Straight selected',
+      legacyPanel.panel?.edges.find((e) => e.name === 'Straight')?.checked === 'true' &&
+        legacyPanel.panel?.edges.filter((e) => e.checked === 'true').length === 1,
+      JSON.stringify(legacyPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
+    )
+    check(
+      'reading it as Straight did not turn the Curled Corners detail on',
+      legacyPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
+        !(legacyPanel.paperClass ?? '').includes('paper-detail--curl'),
+      `detail=${legacyPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${legacyPanel.paperClass}`
+    )
+
+    // Changing the material must preserve the stored legacy edge.
+    await pressMaterial(legacyWindow.cdp, 'Vellum')
+    await app.settle()
+    const afterMaterial = await readNoteFile(notesDir, noteId)
+    check(
+      'changing the material preserves the legacy curled edge on disk',
+      afterMaterial?.style?.paperEdge === 'curled' && afterMaterial?.style?.paperMaterial === 'vellum',
+      JSON.stringify({ edge: afterMaterial?.style?.paperEdge, material: afterMaterial?.style?.paperMaterial })
+    )
+
+    // Toggling a detail must preserve it too.
+    await pressDetail(legacyWindow.cdp, 'Visible Fibres')
+    await app.settle()
+    const afterDetail = await readNoteFile(notesDir, noteId)
+    check(
+      'toggling a detail preserves the legacy curled edge on disk',
+      afterDetail?.style?.paperEdge === 'curled' && afterDetail?.style?.paperDetails?.fibres === true,
+      JSON.stringify({ edge: afterDetail?.style?.paperEdge, fibres: afterDetail?.style?.paperDetails?.fibres })
+    )
+
+    // Explicitly choosing a real edge must replace it.
+    await pressEdge(legacyWindow.cdp, 'Deckled')
+    await app.settle()
+    const afterEdge = await readNoteFile(notesDir, noteId)
+    check(
+      'explicitly choosing an edge replaces the legacy curled value on disk',
+      afterEdge?.style?.paperEdge === 'deckled',
+      JSON.stringify(afterEdge?.style?.paperEdge)
+    )
+    legacyPanel = await uiState(legacyWindow.cdp)
+    check(
+      'after choosing a real edge the picker marks that choice',
+      legacyPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Deckled',
+      JSON.stringify(legacyPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
     )
   } catch (error) {
     fail++

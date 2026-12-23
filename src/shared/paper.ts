@@ -13,10 +13,12 @@
  *  - the **edge** (`style.paperEdge`), a closed id such as `torn`, and
  *  - the **details** (`style.paperDetails`), five independent on/off switches.
  *
- * `curled` is a value of the *edge* vocabulary (kept for compatibility with the approved
- * four-edge design), but the curled-corner look itself is the independent `curl` *detail*.
- * Selecting the `curled` edge never turns the `curl` detail on, so the two are chosen
- * separately and the curl can sit on top of any edge.
+ * `curled` remains a value of the *edge* vocabulary purely for compatibility: a note written by
+ * an earlier phase may have stored `paperEdge: "curled"`, and such a note must keep reading and
+ * round-tripping unchanged. It paints no silhouette of its own - the curled-corner look is the
+ * independent `curl` *detail*. {@link PAPER_EDGE_OPTIONS}, the list the picker offers, therefore
+ * leaves `curled` out: the user is offered `straight`, `deckled` and `torn`, and a note still
+ * holding `curled` keeps that stored value (unrewritten) until a real edge is chosen.
  *
  * The default appearance is exactly the one a note already has - `aged-parchment`, a
  * `straight` edge and every detail off - so an older note, and a brand-new one, render
@@ -55,15 +57,27 @@ export const PAPER_MATERIALS: readonly PaperMaterialOption[] = Object.freeze([
 /** The closed set of paper edge silhouettes. */
 export type PaperEdgeId = 'straight' | 'deckled' | 'torn' | 'curled'
 
+/** The edge ids the user may actually pick; `curled` is deliberately not one of them. */
+export type PaperEdgeChoiceId = 'straight' | 'deckled' | 'torn'
+
 export interface PaperEdgeOption {
   id: PaperEdgeId
   label: string
 }
 
+export interface PaperEdgeChoiceOption {
+  id: PaperEdgeChoiceId
+  label: string
+}
+
 /**
- * The four edges. `straight` is the default (today's rectangular note). See the module
- * comment: `curled` is a vocabulary value only - the corner peel it names is painted by the
- * independent `curl` detail, not switched on by choosing this edge.
+ * The complete persisted edge vocabulary, including the legacy `curled` value.
+ *
+ * `straight` is the default (today's rectangular note). See the module comment: `curled` is a
+ * vocabulary value only - the corner peel it names is painted by the independent `curl`
+ * detail, not switched on by choosing this edge. It stays in this list so a note stored by an
+ * earlier phase (`paperEdge: "curled"`) still validates and round-trips; the picker offers
+ * {@link PAPER_EDGE_OPTIONS} instead.
  */
 export const PAPER_EDGES: readonly PaperEdgeOption[] = Object.freeze([
   Object.freeze<PaperEdgeOption>({ id: 'straight', label: 'Straight' }),
@@ -71,6 +85,31 @@ export const PAPER_EDGES: readonly PaperEdgeOption[] = Object.freeze([
   Object.freeze<PaperEdgeOption>({ id: 'torn', label: 'Torn' }),
   Object.freeze<PaperEdgeOption>({ id: 'curled', label: 'Curled' })
 ])
+
+/**
+ * The three edges the appearance picker offers, in order. `straight` is first because it is
+ * the default. `curled` is missing on purpose: it paints no silhouette of its own (the corner
+ * peel is the separate `curl` detail), so it must never be offered as a user choice.
+ */
+export const PAPER_EDGE_OPTIONS: readonly PaperEdgeChoiceOption[] = Object.freeze([
+  Object.freeze<PaperEdgeChoiceOption>({ id: 'straight', label: 'Straight' }),
+  Object.freeze<PaperEdgeChoiceOption>({ id: 'deckled', label: 'Deckled' }),
+  Object.freeze<PaperEdgeChoiceOption>({ id: 'torn', label: 'Torn' })
+])
+
+/**
+ * The selectable option that should read as *selected* for a stored edge.
+ *
+ * A stored value that is one of {@link PAPER_EDGE_OPTIONS} selects itself. The legacy `curled`
+ * value (and anything unknown) has no independent silhouette, so the picker shows `straight`
+ * as the effective selection - without this rewriting what the note actually stores. An
+ * explicit choice replaces the stored value normally.
+ */
+export function paperEdgeSelection(edge: unknown): PaperEdgeChoiceId {
+  return PAPER_EDGE_OPTIONS.some((option) => option.id === edge)
+    ? (edge as PaperEdgeChoiceId)
+    : 'straight'
+}
 
 /* ---------------------------------------------------------------------- details */
 

@@ -1,5 +1,5 @@
 Medieval Sticky Notes - Phase 6C5B verification harness (paper appearance popover)
-date:        2026-12-23T12:18:33.114Z
+date:        2026-12-23T13:35:43.255Z
 platform:    Windows_NT 10.0.26300
 node:        v24.22.1
 electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron.exe
@@ -70,15 +70,17 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          note__paper paper-material--weathered-parchment paper-edge--straight
 
 === Test 4: the edge selector ===
-  [PASS] the edge grid offers the four labelled edges in order
-         ["Straight","Deckled","Torn","Curled"]
+  [PASS] the edge grid offers the three labelled edges in order, and never Curled
+         ["Straight","Deckled","Torn"]
   [PASS] each edge choice is an accessible radio
+  [PASS] every edge choice is keyboard focusable
   [PASS] pressing an edge marks it selected
+  [PASS] exactly one edge is selected at a time
+         ["Straight:false","Deckled:false","Torn:true"]
   [PASS] changing the edge keeps the material that was already chosen
          note__paper paper-material--weathered-parchment paper-edge--torn
-  [PASS] the curled edge can be selected
-  [PASS] selecting the curled edge does NOT switch the curled-corner detail on
-         detail=false class=note__paper paper-material--weathered-parchment paper-edge--curled
+  [PASS] selecting an edge never switches the Curled Corners detail on
+         detail=false class=note__paper paper-material--weathered-parchment paper-edge--torn
 
 === Test 5: the five independent detail switches ===
   [PASS] the panel offers the five labelled details in order
@@ -150,30 +152,54 @@ electron:    C:\Users\Thricey Leow\ManuscrIt\node_modules\electron\dist\electron
          180x140
   [PASS] the panel is open at the minimum size
   [PASS] the panel stays entirely inside `.note`
-         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":13,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"},{"name":"Curled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--curled"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} note={"left":12,"top":12,"right":168,"bottom":128,"width":156,"height":116}
+         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":12,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} note={"left":12,"top":12,"right":168,"bottom":128,"width":156,"height":116}
   [PASS] the panel stays inside the transparent window
-         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":13,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"},{"name":"Curled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--curled"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} viewport={"width":180,"height":140}
+         panel={"left":20.666667938232422,"top":64.66667175292969,"right":159.3333396911621,"bottom":119.33333969116211,"width":138.6666717529297,"height":54.66666793823242,"role":"dialog","label":"Paper appearance","zIndex":"4","overflowY":"auto","scrollHeight":363,"clientHeight":53,"tabbableControls":12,"title":"Paper appearance","error":null,"errorRole":null,"materials":[{"name":"Aged Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--aged-parchment paper-edge--torn"},{"name":"Vellum","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--vellum paper-edge--torn"},{"name":"Weathered Parchment","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--weathered-parchment paper-edge--torn"},{"name":"Handmade Paper","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"edges":[{"name":"Straight","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--straight"},{"name":"Deckled","checked":"false","role":"radio","selected":false,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--deckled"},{"name":"Torn","checked":"true","role":"radio","selected":true,"focusable":true,"swatch":"paper-popover__swatch note__paper paper-material--handmade-paper paper-edge--torn"}],"details":[{"name":"Surface Texture","pressed":"true","on":true,"focusable":true,"tick":"✓"},{"name":"Visible Fibres","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Ageing and Stains","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Natural Shadows and Depth","pressed":"false","on":false,"focusable":true,"tick":""},{"name":"Curled Corners","pressed":"true","on":true,"focusable":true,"tick":"✓"}]} viewport={"width":180,"height":140}
   [PASS] the panel scrolls internally when its contents do not fit
          overflowY=auto scrollHeight=363 clientHeight=53
   [PASS] the panel sits above the resize grips
   [PASS] the resize grips are still reachable (no grip is covered by the panel)
          ["n:true","s:true","e:true","w:true","ne:true","nw:true","se:true","sw:true"]
   [PASS] the panel still offers every control at the minimum size
-         buttons=13
+         buttons=12
   [PASS] the panel closes cleanly at the minimum size
 
 === Test 12: the editor, the drag surface and the formatting controls still work ===
   [PASS] text can still be typed into the note
          118 -> 125
-  [PASS] the existing formatting controls still respond
-         bold active = false
+  [PASS] the Bold control toggles the editor formatting (its pressed state changes)
+         false -> true
+  [PASS] the Bold control reflects its new state visually, in step with aria-pressed
+         active=true pressed=true
+  [PASS] text typed while Bold is on receives a <strong> mark
+         strongs 0 -> 1 (Bold)
+  [PASS] Bold can be switched back off, returning the editor to its starting state
+         false -> true -> false
   [PASS] the heading still receives the drag pointer
          0 -> 1
   [PASS] the note is still attached to the desktop and interactive
          {"attached":true,"mode":"progman-interactive","host":"Progman","hostHandle":"0x10100","interactive":true}
 
+=== Test 13: a legacy curled edge is kept, read as Straight, and only replaced by a real choice ===
+  [PASS] a note stored with the legacy curled edge still renders with that value
+         note__paper paper-material--weathered-parchment paper-edge--curled
+  [PASS] the picker does not offer Curled as an edge at all
+         ["Straight","Deckled","Torn"]
+  [PASS] the picker reads the legacy curled edge as Straight selected
+         ["Straight:true","Deckled:false","Torn:false"]
+  [PASS] reading it as Straight did not turn the Curled Corners detail on
+         detail=false class=note__paper paper-material--weathered-parchment paper-edge--curled
+  [PASS] changing the material preserves the legacy curled edge on disk
+         {"edge":"curled","material":"vellum"}
+  [PASS] toggling a detail preserves the legacy curled edge on disk
+         {"edge":"curled","fibres":true}
+  [PASS] explicitly choosing an edge replaces the legacy curled value on disk
+         "deckled"
+  [PASS] after choosing a real edge the picker marks that choice
+         ["Straight:false","Deckled:true","Torn:false"]
+
 === Cleanup: remove the notes this harness created ===
 Cleanup attempted for 2 harness-created note(s).
 Confirmed deleted: 2 of 2.
 
-=== SUMMARY: 81 passed, 0 failed ===
+=== SUMMARY: 93 passed, 0 failed ===
