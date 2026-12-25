@@ -12,27 +12,35 @@
  * window uses, and the persisted JSON is read back off disk.
  *
  *  Section 1 - IPC and persistence.
- *    The narrow `noteApi.setPaper` surface; a real note window stores its appearance and the
- *    three paper fields reach the file; an unknown material/edge/detail is normalised rather
- *    than written through; a window that is not a note cannot use the channel at all (the
- *    note is resolved from the sender); `note:get-state` still reports the appearance and the
- *    schema version is unchanged; two notes keep independent appearances.
+ *    The narrow `noteApi.setPaper` surface, which now takes a single material id; a real note
+ *    window stores its material and only `style.paperMaterial` reaches the file (no legacy edge
+ *    or detail field is invented); an unknown material is normalised rather than written
+ *    through; a window that is not a note cannot use the channel at all (the note is resolved
+ *    from the sender); `note:get-state` still reports the material and the schema version is
+ *    unchanged; two notes keep independent materials.
  *
  *  Section 2 - rendering.
  *    A note with no paper fields still renders the original Phase 5 parchment; the four
- *    materials paint four distinct surfaces; the four edges are represented and deckled/torn
- *    use a stretched SVG mask (never a fixed `clip-path: path()`); the five details work
- *    independently and combine; the ageing stains are deterministic per note id; the
- *    decorative layer never intercepts input; and the paper layer's element bounds stay
- *    inside the window at the smallest and largest sizes.
+ *    materials paint four distinct surfaces; the picker's three edges are represented and
+ *    deckled/torn use a stretched SVG mask (never a fixed `clip-path: path()`); the five
+ *    details work independently and combine; the ageing stains are deterministic per note id;
+ *    the decorative layer never intercepts input; and the paper layer's element bounds stay
+ *    inside the window at the smallest and largest sizes. Since the edge and the details are
+ *    preview-only now, they are driven through the note's own popover (`setPreview`).
  *
  *  Section 3 - the appearance popover.
  *    The toolbar button (`❧`, "Paper appearance"); open/close (button, Escape, outside press,
  *    inside press); the four-material grid; the three-edge grid (Straight/Deckled/Torn,
- *    never Curled); the five independent detail switches; immediate preview; persistence;
- *    last-write-wins under rapid changes; a visible save failure; no leakage between notes;
- *    layout at the 180x140 minimum; regression of the editor and drag surface; and the legacy
- *    `curled` edge.
+ *    never Curled); the five independent detail switches; immediate preview; material-only
+ *    persistence; last-write-wins under rapid changes; a visible save failure; no leakage
+ *    between notes; layout at the 180x140 minimum; and regression of the editor and drag
+ *    surface.
+ *
+ *  Section 4 - legacy paper fields.
+ *    A note seeded on disk before launch - carrying a legacy `paperEdge`, five `paperDetails`
+ *    switches and an unknown style field - keeps every one of them when its material changes,
+ *    while the legacy `curled` edge renders, reads as Straight in the picker, and is never
+ *    rewritten by a material change.
  *
  * Usage:
  *   npm run build
@@ -44,14 +52,16 @@
  */
 import { dirname, join } from 'node:path'
 import os from 'node:os'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import {
   App,
+  NOTE_SUFFIX,
   ROOT,
   createReport,
   electronPath,
   q,
   readNoteFile,
+  seedNoteFile,
   sleep,
   writeTranscript
 } from './harness.mjs'
@@ -63,8 +73,44 @@ const TRANSCRIPT = join(ROOT, 'scripts', 'verify', 'results', 'paper.txt')
 const USER_DATA_DIR = join(ROOT, '.electron-userdata-paper')
 
 const MATERIALS = ['aged-parchment', 'vellum', 'weathered-parchment', 'handmade-paper']
-const EDGES = ['straight', 'deckled', 'torn', 'curled']
+/** The edges the *picker* offers. `curled` is legacy-only and cannot be driven from the UI. */
+const EDGE_CHOICES = ['straight', 'deckled', 'torn']
 const DETAILS = ['texture', 'fibres', 'ageing', 'depth', 'curl']
+
+/** Labels the popover prints, so a preview can be driven by the ids the app stores. */
+const MATERIAL_LABELS = {
+  'aged-parchment': 'Aged Parchment',
+  vellum: 'Vellum',
+  'weathered-parchment': 'Weathered Parchment',
+  'handmade-paper': 'Handmade Paper'
+}
+const EDGE_LABELS = { straight: 'Straight', deckled: 'Deckled', torn: 'Torn' }
+const DETAIL_LABELS = {
+  texture: 'Surface Texture',
+  fibres: 'Visible Fibres',
+  ageing: 'Ageing and Stains',
+  depth: 'Natural Shadows and Depth',
+  curl: 'Curled Corners'
+}
+
+/**
+ * Ids of the two legacy notes the harness seeds on disk *before* the app is launched, so the
+ * app reads them at startup exactly as an earlier phase would have written them.
+ */
+const LEGACY_ID = 'harness-legacy-paper'
+const LEGACY_CURLED_ID = 'harness-legacy-curled'
+const LEGACY_STYLE = {
+  paperMaterial: 'aged-parchment',
+  paperEdge: 'torn',
+  paperDetails: { texture: true, fibres: true, ageing: false, depth: true, curl: false },
+  // A style property the vocabulary does not know: the spread must carry it through.
+  futureFlag: 'keep me'
+}
+const LEGACY_CURLED_STYLE = {
+  paperMaterial: 'aged-parchment',
+  paperEdge: 'curled',
+  paperDetails: { texture: false, fibres: false, ageing: false, depth: false, curl: false }
+}
 
 /** Every class token in the note's DOM, so "it looks the same" can be observed, not assumed. */
 const CLASS_TOKENS = `JSON.stringify([...new Set(Array.from(document.querySelectorAll('*')).flatMap((e) => [...e.classList]))].sort())`
@@ -388,6 +434,37 @@ const pressEdge = (cdp, label) => pressElement(cdp, radioByLabel('Paper edge', l
 const pressDetail = (cdp, label) => pressElement(cdp, detailByLabel(label), `the "${label}" detail`)
 const pressOutside = async (cdp) => pressPoint(cdp, await outsidePoint(cdp))
 
+/**
+ * Drive the note's own popover to a full appearance and leave the panel closed, so the paper
+ * layer is painted from the note's *local preview*.
+ *
+ * Since Phase 7D3 the material is the only paper axis a note persists: the edge and the five
+ * details preview on screen but are never written to the note, so the only way to paint them
+ * is through the real controls a user presses. A material and an edge are radios, so pressing
+ * one always selects it; a detail switch is read first and only pressed when it differs.
+ *
+ * The legacy `curled` edge is deliberately not expressible here: the picker never offers it, so
+ * a note that still stores it is covered by the legacy section, which seeds the value on disk
+ * before the app is launched.
+ */
+async function setPreview(cdp, { material, edge = 'straight', details = {} }) {
+  if (!(await uiState(cdp)).panel) await pressButton(cdp)
+  await pressMaterial(cdp, MATERIAL_LABELS[material])
+  if (!EDGE_LABELS[edge]) throw new Error(`the picker offers no "${edge}" edge`)
+  await pressEdge(cdp, EDGE_LABELS[edge])
+  let panel = (await uiState(cdp)).panel
+  for (const id of DETAILS) {
+    const wanted = details[id] === true
+    const current = panel?.details.find((detail) => detail.name === DETAIL_LABELS[id])?.pressed === 'true'
+    if (wanted !== current) {
+      await pressDetail(cdp, DETAIL_LABELS[id])
+      panel = (await uiState(cdp)).panel
+    }
+  }
+  await pressEscape(cdp)
+  await sleep(150)
+}
+
 async function pressKey(cdp, key, code, vk) {
   await cdp.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
@@ -461,40 +538,32 @@ async function sectionIpc(app, { log, check }, created) {
     tokensBefore
   )
 
-  const result = await noteWindow.cdp.evaluate(
-    `window.noteApi.setPaper({ material: 'vellum', edge: 'deckled', details: { curl: true } })`
-  )
+  const result = await noteWindow.cdp.evaluate(`window.noteApi.setPaper('vellum')`)
   check('the update reports success', result?.ok === true, JSON.stringify(result))
   check(
-    'only the normalised appearance comes back - not the note or its file',
+    'only the accepted material comes back - not the note or its file',
     JSON.stringify(Object.keys(result).sort()) === '["ok","paper"]' &&
       !JSON.stringify(result).includes('content') &&
       !JSON.stringify(result).includes('note.json'),
     JSON.stringify(Object.keys(result ?? {}).sort())
   )
   check(
-    'the returned appearance is normalised (all five details are present)',
-    JSON.stringify(result?.paper) ===
-      JSON.stringify({
-        material: 'vellum',
-        edge: 'deckled',
-        details: { texture: false, fibres: false, ageing: false, depth: false, curl: true }
-      }),
+    'the returned value is the accepted material id',
+    result?.paper === 'vellum',
     JSON.stringify(result?.paper)
   )
 
   await app.settle()
   const onDisk = await readNoteFile(notesDir, meta.id)
   check(
-    'the material and edge reached the file',
-    onDisk.style?.paperMaterial === 'vellum' && onDisk.style?.paperEdge === 'deckled',
-    JSON.stringify({ material: onDisk.style?.paperMaterial, edge: onDisk.style?.paperEdge })
+    'the material reached the file',
+    onDisk.style?.paperMaterial === 'vellum',
+    JSON.stringify({ material: onDisk.style?.paperMaterial })
   )
   check(
-    'the detail switches reached the file',
-    JSON.stringify(onDisk.style?.paperDetails) ===
-      JSON.stringify({ texture: false, fibres: false, ageing: false, depth: false, curl: true }),
-    JSON.stringify(onDisk.style?.paperDetails)
+    'no legacy edge or detail field was invented by the material write',
+    onDisk.style?.paperEdge === undefined && onDisk.style?.paperDetails === undefined,
+    JSON.stringify({ edge: onDisk.style?.paperEdge, details: onDisk.style?.paperDetails })
   )
   check(
     'the illuminated initial the note was created with survived the update',
@@ -506,36 +575,35 @@ async function sectionIpc(app, { log, check }, created) {
   check('the schema version is unchanged', onDisk.schemaVersion === 1, String(onDisk.schemaVersion))
 
   log('')
-  log('--- an unusable appearance is normalised, not written through ---')
-  const bad = await noteWindow.cdp.evaluate(
-    `window.noteApi.setPaper({ material: 'plutonium', edge: 'serrated', details: { texture: 'yes', curl: 1 } })`
-  )
+  log('--- an unusable material is normalised, not written through ---')
+  const bad = await noteWindow.cdp.evaluate(`window.noteApi.setPaper('plutonium')`)
   await app.settle()
   const normalised = await readNoteFile(notesDir, meta.id)
   check(
-    'an unknown material, edge and detail fall back to the approved defaults',
-    bad?.ok === true &&
-      bad.paper.material === 'aged-parchment' &&
-      bad.paper.edge === 'straight' &&
-      JSON.stringify(bad.paper.details) ===
-        JSON.stringify({ texture: false, fibres: false, ageing: false, depth: false, curl: false }),
+    'an unknown material falls back to the approved default',
+    bad?.ok === true && bad.paper === 'aged-parchment',
     JSON.stringify(bad?.paper)
   )
   check(
     'the fallback is what is on disk too',
     normalised.style?.paperMaterial === 'aged-parchment' &&
-      normalised.style?.paperEdge === 'straight',
-    JSON.stringify({
-      material: normalised.style?.paperMaterial,
-      edge: normalised.style?.paperEdge
-    })
+      normalised.style?.paperEdge === undefined,
+    JSON.stringify({ material: normalised.style?.paperMaterial, edge: normalised.style?.paperEdge })
+  )
+  const missing = await noteWindow.cdp.evaluate(`window.noteApi.setPaper(undefined)`)
+  await app.settle()
+  const afterMissing = await readNoteFile(notesDir, meta.id)
+  check(
+    'a missing material value also defaults to aged parchment',
+    missing?.ok === true &&
+      missing.paper === 'aged-parchment' &&
+      afterMissing.style?.paperMaterial === 'aged-parchment',
+    JSON.stringify(missing?.paper)
   )
 
   log('')
   log('--- a window that is not a note cannot use the paper channel ---')
-  const fromPanel = await app.evalPanel(
-    `window.noteApi.setPaper({ material: 'vellum', edge: 'torn', details: {} })`
-  )
+  const fromPanel = await app.evalPanel(`window.noteApi.setPaper('vellum')`)
   check(
     'a non-note window is refused (the note is resolved from the sender)',
     fromPanel?.ok === false && typeof fromPanel?.error === 'string',
@@ -550,20 +618,17 @@ async function sectionIpc(app, { log, check }, created) {
   )
 
   log('')
-  log('--- the note reads its appearance back and renders it ---')
-  await noteWindow.cdp.evaluate(
-    `window.noteApi.setPaper({ material: 'weathered-parchment', edge: 'torn', details: { ageing: true, depth: true } })`
-  )
+  log('--- the note reads its material back and renders it ---')
+  await noteWindow.cdp.evaluate(`window.noteApi.setPaper('weathered-parchment')`)
   const state = await noteWindow.cdp.evaluate(
     `(async () => { const s = await window.noteApi.getState(); return JSON.stringify(s.note.style) })()`
   )
   const style = JSON.parse(state)
   check(
-    'note:get-state still reports the paper appearance',
+    'note:get-state still reports the material',
     style?.paperMaterial === 'weathered-parchment' &&
-      style?.paperEdge === 'torn' &&
-      style?.paperDetails?.ageing === true &&
-      style?.paperDetails?.depth === true,
+      style?.paperEdge === undefined &&
+      style?.paperDetails === undefined,
     state
   )
 
@@ -574,41 +639,34 @@ async function sectionIpc(app, { log, check }, created) {
     /^paper-(material|edge|detail)--/.test(token)
   )
   check(
-    'the reopened note renders exactly the stored appearance as paper classes',
+    'the reopened note renders exactly the stored material (the edge and details fall back to their defaults)',
     JSON.stringify(paperTokens) ===
-      JSON.stringify([
-        'paper-detail--ageing',
-        'paper-detail--depth',
-        'paper-edge--torn',
-        'paper-material--weathered-parchment'
-      ]),
+      JSON.stringify(['paper-edge--straight', 'paper-material--weathered-parchment']),
     renderedTokens
   )
   check('the note text is unchanged', textAfter === textBefore)
 
   log('')
-  log('--- each note keeps its own paper appearance ---')
+  log('--- each note keeps its own material ---')
   const second = await app.createNote()
   created.push(second.id)
   await sleep(1500)
   const secondWindow = (await app.noteWindows()).find((w) => w.id === second.id)
   check('the second note has a window', !!secondWindow, `id=${second.id}`)
   if (secondWindow) {
-    await secondWindow.cdp.evaluate(
-      `window.noteApi.setPaper({ material: 'handmade-paper', edge: 'curled', details: { curl: true } })`
-    )
+    await secondWindow.cdp.evaluate(`window.noteApi.setPaper('handmade-paper')`)
     await app.settle()
     const first = await readNoteFile(notesDir, meta.id)
     const other = await readNoteFile(notesDir, second.id)
     check(
       'the first note was not disturbed by the second',
-      first.style?.paperMaterial === 'weathered-parchment' && first.style?.paperEdge === 'torn',
-      JSON.stringify({ material: first.style?.paperMaterial, edge: first.style?.paperEdge })
+      first.style?.paperMaterial === 'weathered-parchment',
+      JSON.stringify({ material: first.style?.paperMaterial })
     )
     check(
-      'the second note has its own appearance',
-      other.style?.paperMaterial === 'handmade-paper' && other.style?.paperEdge === 'curled',
-      JSON.stringify({ material: other.style?.paperMaterial, edge: other.style?.paperEdge })
+      'the second note has its own material',
+      other.style?.paperMaterial === 'handmade-paper',
+      JSON.stringify({ material: other.style?.paperMaterial })
     )
     await app.closeNoteWindow(second.id)
   }
@@ -701,7 +759,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   log('--- all four materials paint a distinct surface ---')
   const backgrounds = {}
   for (const material of MATERIALS) {
-    live = await app.applyAppearance(meta.id, { material, edge: 'straight', details: {} })
+    live = await app.applyAppearance(meta.id, material)
     const info = await paperInfo(live.cdp)
     backgrounds[material] = info.beforeBackground
     check(
@@ -723,9 +781,11 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   )
 
   log('')
-  log('--- the four edges, and the curl detail beside them ---')
-  for (const edge of EDGES) {
-    live = await app.applyAppearance(meta.id, { material: 'aged-parchment', edge, details: {} })
+  log('--- the three picker edges, and the curl detail beside them (previewed, never persisted) ---')
+  // The edge is no longer persisted, so it is painted by driving the note's own popover: the
+  // preview stays on screen after the panel closes, and only the material is written behind it.
+  for (const edge of EDGE_CHOICES) {
+    await setPreview(live.cdp, { material: 'aged-parchment', edge })
     const info = await paperInfo(live.cdp)
     check(`the ${edge} edge reaches its class`, info.className.includes(`paper-edge--${edge}`), info.className)
     if (edge === 'deckled' || edge === 'torn') {
@@ -746,19 +806,9 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
     }
   }
 
-  // The curled edge must never switch the independent curl detail on, and the curl detail
-  // must ride on top of any edge.
-  live = await app.applyAppearance(meta.id, { material: 'aged-parchment', edge: 'curled', details: {} })
-  const curledEdgeOnly = await paperInfo(live.cdp)
-  check(
-    'choosing the curled edge does not enable the curl detail',
-    curledEdgeOnly.className.includes('paper-edge--curled') &&
-      !curledEdgeOnly.className.includes('paper-detail--curl') &&
-      (curledEdgeOnly.afterContent === 'none' || curledEdgeOnly.afterContent === 'normal'),
-    curledEdgeOnly.className
-  )
-
-  live = await app.applyAppearance(meta.id, { material: 'aged-parchment', edge: 'straight', details: { curl: true } })
+  // The curl detail rides on top of any edge and is independent of the edge choice. (The
+  // legacy `curled` edge - the only edge that is not offered - is covered by Section 4.)
+  await setPreview(live.cdp, { material: 'aged-parchment', edge: 'straight', details: { curl: true } })
   const curlOnly = await paperInfo(live.cdp)
   check(
     'the curl detail can be on with a straight edge',
@@ -769,7 +819,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
     `${curlOnly.className} ::after=${curlOnly.afterContent}`
   )
 
-  live = await app.applyAppearance(meta.id, { material: 'aged-parchment', edge: 'torn', details: { curl: true } })
+  await setPreview(live.cdp, { material: 'aged-parchment', edge: 'torn', details: { curl: true } })
   const curlOnTorn = await paperInfo(live.cdp)
   check(
     'the curl detail composes with a torn edge instead of replacing it',
@@ -784,7 +834,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   log('')
   log('--- the five details work independently, and combine ---')
   for (const detail of DETAILS) {
-    live = await app.applyAppearance(meta.id, {
+    await setPreview(live.cdp, {
       material: 'aged-parchment',
       edge: 'straight',
       details: { [detail]: true }
@@ -816,7 +866,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
     }
   }
 
-  live = await app.applyAppearance(meta.id, {
+  await setPreview(live.cdp, {
     material: 'aged-parchment',
     edge: 'straight',
     details: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
@@ -830,11 +880,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
 
   log('')
   log('--- the ageing stains are deterministic and per-note ---')
-  live = await app.applyAppearance(meta.id, {
-    material: 'aged-parchment',
-    edge: 'straight',
-    details: { ageing: true }
-  })
+  await setPreview(live.cdp, { material: 'aged-parchment', edge: 'straight', details: { ageing: true } })
   const firstStains = await paperInfo(live.cdp)
   const expectedA = stainVars(meta.id)
   check(
@@ -850,14 +896,12 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
     !/stain/i.test(storedStyle),
     storedStyle
   )
-  live = await app.applyAppearance(meta.id, {
-    material: 'aged-parchment',
-    edge: 'straight',
-    details: { ageing: true }
-  })
+  // The anchor positions are derived from the id, never persisted, so they survive a reopen
+  // (which drops the preview-only ageing switch) and stay exactly where they were.
+  live = await app.reopenNote(meta.id)
   const reopened = await paperInfo(live.cdp)
   check(
-    'reopening the note keeps the same stain arrangement',
+    'reopening the note keeps the same stain arrangement (derived from the id, not stored)',
     reopened.inlineStain1x === firstStains.inlineStain1x &&
       reopened.inlineStain1y === firstStains.inlineStain1y &&
       reopened.inlineStain3y === firstStains.inlineStain3y,
@@ -867,11 +911,8 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   const second = await app.createNote()
   created.push(second.id)
   await sleep(1200)
-  const secondLive = await app.applyAppearance(second.id, {
-    material: 'aged-parchment',
-    edge: 'straight',
-    details: { ageing: true }
-  })
+  const secondLive = await app.openNoteWindow(second.id)
+  await setPreview(secondLive.cdp, { material: 'aged-parchment', edge: 'straight', details: { ageing: true } })
   const secondStains = await paperInfo(secondLive.cdp)
   const expectedB = stainVars(second.id)
   check(
@@ -885,7 +926,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
 
   log('')
   log('--- the decorative layer never intercepts input ---')
-  live = await app.applyAppearance(meta.id, {
+  await setPreview(live.cdp, {
     material: 'handmade-paper',
     edge: 'torn',
     details: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
@@ -929,6 +970,15 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   const toolbarPresent = await live.cdp.evaluate(`!!document.querySelector('.note__body .format-toolbar')`)
   check('the formatting toolbar is still in the note body', toolbarPresent === true)
 
+  // `setPreview()` above reached the paper button with a real press, and because the bar
+  // wraps and scrolls (a 320px note needs several rows), scrolling the last row into view
+  // leaves the first row - and the Bold button with it - scrolled out of the bar. Bring it
+  // back into view the way a user would, so this check proves the paper layer does not block
+  // the toolbar rather than merely that the bar happens to be scrolled elsewhere.
+  await live.cdp.evaluate(`(() => {
+    const el = document.querySelector('button[aria-label="Bold"]')
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })()`)
   const boldBefore = await live.cdp.evaluate(
     `document.querySelector('button[aria-label="Bold"]')?.getAttribute('aria-pressed')`
   )
@@ -1152,7 +1202,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   log('')
   log('--- the material selector ---')
   // Back to the default so the selector starts from a known state.
-  const liveNote = await app.applyAppearance(noteId, { material: 'aged-parchment', edge: 'straight', details: {} })
+  const liveNote = await app.applyAppearance(noteId, 'aged-parchment')
   await pressButton(liveNote.cdp)
   ui = await uiState(liveNote.cdp)
   check(
@@ -1308,60 +1358,55 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
 
   /* ---------------------------------------------------------------- 7. persistence */
   log('')
-  log('--- persistence through the existing IPC and autosave ---')
+  log('--- persistence: only the material is written, through the existing IPC and autosave ---')
   await app.settle()
   const stored = await liveNote.cdp.evaluate(
     `(async () => { const s = await window.noteApi.getState(); return s ? s.note.style : null })()`
   )
   check('the stored style carries the chosen material', stored?.paperMaterial === 'handmade-paper', JSON.stringify(stored))
-  check('the stored style carries the chosen edge', stored?.paperEdge === 'straight', JSON.stringify(stored))
   check(
-    'the stored details carry all five switches explicitly (a complete appearance was sent)',
-    stored?.paperDetails &&
-      ['texture', 'fibres', 'ageing', 'depth', 'curl'].every((k) => typeof stored.paperDetails[k] === 'boolean'),
-    JSON.stringify(stored?.paperDetails)
+    'the previewed edge is not written to the note (material-only persistence)',
+    stored?.paperEdge === undefined,
+    JSON.stringify(stored?.paperEdge)
   )
   check(
-    'the stored details are exactly the four that were left on',
-    stored?.paperDetails?.texture === true &&
-      stored?.paperDetails?.fibres === true &&
-      stored?.paperDetails?.ageing === false &&
-      stored?.paperDetails?.depth === true &&
-      stored?.paperDetails?.curl === true,
+    'the previewed details are not written to the note either',
+    stored?.paperDetails === undefined,
     JSON.stringify(stored?.paperDetails)
   )
 
   const file = await readNoteFile(notesDir, noteId)
   check(
-    'the note file on disk agrees with the in-memory state',
+    'the note file on disk agrees with the in-memory state (material only)',
     file?.style?.paperMaterial === 'handmade-paper' &&
-      file?.style?.paperEdge === 'straight' &&
-      file?.style?.paperDetails?.texture === true &&
-      file?.style?.paperDetails?.ageing === false,
+      file?.style?.paperEdge === undefined &&
+      file?.style?.paperDetails === undefined,
     JSON.stringify(file?.style)
   )
   check('the schema version is untouched', file?.schemaVersion === 1, `schemaVersion=${file?.schemaVersion}`)
 
-  // Re-open: the note must come back with the appearance that was persisted.
+  // Re-open: the note must come back with the material that was persisted. The edge and the
+  // details were only ever previewed, so they fall back to their defaults.
   await app.closeNoteWindow(noteId)
   const reopened = await app.openNoteWindow(noteId)
   const reopenedUi = await uiState(reopened.cdp)
   check(
-    're-opening the note restores the persisted appearance',
+    're-opening the note restores the persisted material (the edge and details fall back to their defaults)',
     reopenedUi.paperClass ===
-      `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'straight', details: { texture: true, fibres: true, ageing: false, depth: true, curl: true } })}`,
+      `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'straight', details: {} })}`,
     reopenedUi.paperClass
   )
   await pressButton(reopened.cdp)
   const reopenedPanel = await uiState(reopened.cdp)
   check(
-    'the re-opened panel shows the restored selections',
+    'the re-opened panel shows the restored material and the default edge and details',
     reopenedPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper' &&
       reopenedPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Straight' &&
-      reopenedPanel.panel?.details.find((d) => d.name === 'Ageing and Stains')?.pressed === 'false',
+      reopenedPanel.panel?.details.every((d) => d.pressed === 'false'),
     JSON.stringify({
       material: reopenedPanel.panel?.materials.find((m) => m.checked === 'true')?.name,
-      edge: reopenedPanel.panel?.edges.find((e) => e.checked === 'true')?.name
+      edge: reopenedPanel.panel?.edges.find((e) => e.checked === 'true')?.name,
+      details: reopenedPanel.panel?.details.map((d) => `${d.name}:${d.pressed}`)
     })
   )
 
@@ -1389,9 +1434,9 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     `stored material = ${rapidStored}`
   )
   check(
-    'the burst did not disturb the detail switches',
+    'the burst left the note on the default edge and no details (only the material persisted)',
     rapidUi.paperClass ===
-      `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'straight', details: { texture: true, fibres: true, ageing: false, depth: true, curl: true } })}`,
+      `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'straight', details: {} })}`,
     rapidUi.paperClass
   )
 
@@ -1428,7 +1473,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
       `error=${q(after.panel?.error)} role=${after.panel?.errorRole}`
     )
     check(
-      'a failed save puts the preview back to the last accepted appearance',
+      'a failed save puts the preview back to the last accepted material',
       after.paperClass === beforeClass,
       `${beforeClass} -> ${after.paperClass}`
     )
@@ -1444,11 +1489,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   /* ------------------------------------------------------ 10. no leakage between notes */
   log('')
   log('--- appearance state does not leak between notes ---')
-  await app.applyAppearance(noteId, {
-    material: 'handmade-paper',
-    edge: 'torn',
-    details: { texture: true, curl: true }
-  })
+  await app.applyAppearance(noteId, 'handmade-paper')
   const second = await app.createNote()
   created.push(second.id)
   await sleep(1200)
@@ -1465,9 +1506,9 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   const firstAgain = (await app.noteWindows()).find((w) => w.id === noteId)
   const firstUi = await uiState(firstAgain.cdp)
   check(
-    'the first note still shows its own appearance',
+    'the first note still shows its own material',
     firstUi.paperClass ===
-      `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'torn', details: { texture: true, curl: true } })}`,
+      `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'straight', details: {} })}`,
     firstUi.paperClass
   )
   const firstPanel = await (async () => {
@@ -1475,9 +1516,9 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     return uiState(firstAgain.cdp)
   })()
   check(
-    "the first note's panel shows the first note's selections",
+    "the first note's panel shows the first note's material",
     firstPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper' &&
-      firstPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Torn',
+      firstPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Straight',
     JSON.stringify({
       material: firstPanel.panel?.materials.find((m) => m.checked === 'true')?.name,
       edge: firstPanel.panel?.edges.find((e) => e.checked === 'true')?.name
@@ -1656,79 +1697,200 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   )
 
   /* ------------------------------------------------------ 13. the legacy curled edge */
+  // The legacy `curled` edge cannot be seeded through any IPC, library or development API, and
+  // the app reads its notes once at startup - so it is covered by Section 4, which writes the
+  // note straight into the notes folder before the app is launched. See `sectionLegacy`.
+}
+
+/* ---------------------------------------------------- section 4: legacy paper fields */
+
+/**
+ * A complete, valid stored note, written exactly as an earlier phase would have left it.
+ *
+ * The `style` is written verbatim, so the legacy `paperEdge` / `paperDetails` fields and any
+ * unknown field reach the app untouched. `displayOnStartup` is off so the note does not open on
+ * its own - the harness opens it explicitly.
+ */
+function legacyNote(id, style) {
+  return {
+    id,
+    schemaVersion: 1,
+    title: `Legacy paper ${id}`,
+    content: {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'A note from an earlier phase.' }] }
+      ]
+    },
+    x: 160,
+    y: 160,
+    width: 320,
+    height: 240,
+    displayOnStartup: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    style
+  }
+}
+
+/**
+ * Section 4 - the legacy paper fields (Phase 7D3).
+ *
+ * Two notes are written straight into the notes folder *before* the app is launched, in the
+ * exact shape an earlier phase would have stored them: one carries a legacy `paperEdge`, all
+ * five `paperDetails` switches and an unknown style field; the other carries the legacy `curled`
+ * edge. The application reads them once at startup, so every claim below is made against a note
+ * the app really loaded from disk - not against a value it merely echoed back.
+ *
+ * A material change must leave those legacy fields exactly as they were, while the legacy
+ * `curled` edge keeps rendering and keeps reading as Straight in the picker.
+ */
+async function sectionLegacy(app, { log, check }, notesDir) {
   log('')
-  log('--- a legacy curled edge is kept, read as Straight, and only replaced by a real choice ---')
-  // A note written by an earlier phase can still store `paperEdge: "curled"`. Its value has to
-  // survive every change except an explicit edge selection, and the picker must never offer it.
-  const legacyWindow = await app.applyAppearance(noteId, {
-    material: 'weathered-parchment',
-    edge: 'curled',
-    details: {}
-  })
-  const legacyStart = await uiState(legacyWindow.cdp)
+  log('=== Section 4: legacy paper fields survive a material change ===')
+
+  const legacy = await app.openNoteWindow(LEGACY_ID)
+  const started = await uiState(legacy.cdp)
   check(
-    'a note stored with the legacy curled edge still renders with that value',
-    legacyStart.paperClass ===
-      `note__paper ${paperClasses({ material: 'weathered-parchment', edge: 'curled', details: {} })}`,
-    legacyStart.paperClass
+    'the seeded note still renders its legacy torn edge and its stored details',
+    started.paperClass ===
+      `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'torn', details: LEGACY_STYLE.paperDetails })}`,
+    started.paperClass
   )
 
-  await pressButton(legacyWindow.cdp)
-  let legacyPanel = await uiState(legacyWindow.cdp)
+  // Change the material through the real IPC boundary. Only the material is written.
+  const result = await legacy.cdp.evaluate(`window.noteApi.setPaper('vellum')`)
+  check(
+    'changing the material is accepted',
+    result?.ok === true && result?.paper === 'vellum',
+    JSON.stringify(result)
+  )
+  await app.settle()
+
+  const afterMaterial = await readNoteFile(notesDir, LEGACY_ID)
+  check(
+    'the legacy torn edge is retained after a material change',
+    afterMaterial?.style?.paperEdge === 'torn',
+    JSON.stringify(afterMaterial?.style?.paperEdge)
+  )
+  check(
+    'the material did change, and nothing else did',
+    afterMaterial?.style?.paperMaterial === 'vellum',
+    JSON.stringify(afterMaterial?.style?.paperMaterial)
+  )
+  check(
+    'all five legacy detail switches survive the material change',
+    JSON.stringify(afterMaterial?.style?.paperDetails) === JSON.stringify(LEGACY_STYLE.paperDetails),
+    `${JSON.stringify(afterMaterial?.style?.paperDetails)} (was ${JSON.stringify(LEGACY_STYLE.paperDetails)})`
+  )
+  check(
+    'the unknown style field survives the material change',
+    afterMaterial?.style?.futureFlag === 'keep me',
+    JSON.stringify(afterMaterial?.style?.futureFlag)
+  )
+  check(
+    'the seeded note still keeps schema version 1',
+    afterMaterial?.schemaVersion === 1,
+    String(afterMaterial?.schemaVersion)
+  )
+
+  const styleNow = await legacy.cdp.evaluate(
+    `(async () => { const s = await window.noteApi.getState(); return JSON.stringify(s.note.style) })()`
+  )
+  const style = JSON.parse(styleNow)
+  check(
+    'the note in memory also still carries the legacy edge, details and unknown field',
+    style?.paperEdge === 'torn' &&
+      JSON.stringify(style?.paperDetails) === JSON.stringify(LEGACY_STYLE.paperDetails) &&
+      style?.futureFlag === 'keep me',
+    styleNow
+  )
+  await app.closeNoteWindow(LEGACY_ID)
+
+  log('')
+  log('--- a legacy curled edge renders, reads as Straight, and is never rewritten ---')
+  const curled = await app.openNoteWindow(LEGACY_CURLED_ID)
+  const curledStart = await uiState(curled.cdp)
+  check(
+    'the seeded note still renders with the legacy curled edge',
+    curledStart.paperClass ===
+      `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'curled', details: {} })}`,
+    curledStart.paperClass
+  )
+  check(
+    'the legacy curled edge does not switch the independent curl detail on',
+    !(curledStart.paperClass ?? '').includes('paper-detail--curl'),
+    curledStart.paperClass
+  )
+
+  await pressButton(curled.cdp)
+  const curledPanel = await uiState(curled.cdp)
   check(
     'the picker does not offer Curled as an edge at all',
-    legacyPanel.panel?.edges.length === 3 &&
-      !(legacyPanel.panel?.edges ?? []).some((e) => e.name === 'Curled'),
-    JSON.stringify(legacyPanel.panel?.edges.map((e) => e.name))
+    curledPanel.panel?.edges.length === 3 &&
+      !(curledPanel.panel?.edges ?? []).some((e) => e.name === 'Curled'),
+    JSON.stringify(curledPanel.panel?.edges.map((e) => e.name))
   )
   check(
     'the picker reads the legacy curled edge as Straight selected',
-    legacyPanel.panel?.edges.find((e) => e.name === 'Straight')?.checked === 'true' &&
-      legacyPanel.panel?.edges.filter((e) => e.checked === 'true').length === 1,
-    JSON.stringify(legacyPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
+    curledPanel.panel?.edges.find((e) => e.name === 'Straight')?.checked === 'true' &&
+      curledPanel.panel?.edges.filter((e) => e.checked === 'true').length === 1,
+    JSON.stringify(curledPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
   )
   check(
     'reading it as Straight did not turn the Curled Corners detail on',
-    legacyPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
-      !(legacyPanel.paperClass ?? '').includes('paper-detail--curl'),
-    `detail=${legacyPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${legacyPanel.paperClass}`
+    curledPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
+      !(curledPanel.paperClass ?? '').includes('paper-detail--curl'),
+    `detail=${curledPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${curledPanel.paperClass}`
   )
 
-  // Changing the material must preserve the stored legacy edge.
-  await pressMaterial(legacyWindow.cdp, 'Vellum')
+  // Changing the material must preserve the stored legacy value.
+  await pressMaterial(curled.cdp, 'Vellum')
   await app.settle()
-  const afterMaterial = await readNoteFile(notesDir, noteId)
+  const curledAfterMaterial = await readNoteFile(notesDir, LEGACY_CURLED_ID)
   check(
     'changing the material preserves the legacy curled edge on disk',
-    afterMaterial?.style?.paperEdge === 'curled' && afterMaterial?.style?.paperMaterial === 'vellum',
-    JSON.stringify({ edge: afterMaterial?.style?.paperEdge, material: afterMaterial?.style?.paperMaterial })
+    curledAfterMaterial?.style?.paperEdge === 'curled' &&
+      curledAfterMaterial?.style?.paperMaterial === 'vellum',
+    JSON.stringify({
+      edge: curledAfterMaterial?.style?.paperEdge,
+      material: curledAfterMaterial?.style?.paperMaterial
+    })
   )
 
-  // Toggling a detail must preserve it too.
-  await pressDetail(legacyWindow.cdp, 'Visible Fibres')
+  // Toggling a detail previews locally but never rewrites the stored legacy edge or details.
+  await pressDetail(curled.cdp, 'Visible Fibres')
   await app.settle()
-  const afterDetail = await readNoteFile(notesDir, noteId)
+  const curledAfterDetail = await readNoteFile(notesDir, LEGACY_CURLED_ID)
   check(
-    'toggling a detail preserves the legacy curled edge on disk',
-    afterDetail?.style?.paperEdge === 'curled' && afterDetail?.style?.paperDetails?.fibres === true,
-    JSON.stringify({ edge: afterDetail?.style?.paperEdge, fibres: afterDetail?.style?.paperDetails?.fibres })
+    'toggling a detail never rewrites the stored legacy edge or its details',
+    curledAfterDetail?.style?.paperEdge === 'curled' &&
+      JSON.stringify(curledAfterDetail?.style?.paperDetails) ===
+        JSON.stringify(LEGACY_CURLED_STYLE.paperDetails),
+    JSON.stringify({
+      edge: curledAfterDetail?.style?.paperEdge,
+      details: curledAfterDetail?.style?.paperDetails
+    })
   )
 
-  // Explicitly choosing a real edge must replace it.
-  await pressEdge(legacyWindow.cdp, 'Deckled')
+  // Choosing a real edge previews it, but the material-only path never rewrites the stored
+  // legacy value: `style.paperEdge` stays exactly as the seed wrote it.
+  await pressEdge(curled.cdp, 'Deckled')
+  const curledAfterEdgeUi = await uiState(curled.cdp)
+  check(
+    'choosing a real edge previews it without rewriting the stored legacy value',
+    (curledAfterEdgeUi.paperClass ?? '').includes('paper-edge--deckled') &&
+      curledAfterEdgeUi.panel?.edges.find((e) => e.checked === 'true')?.name === 'Deckled',
+    `edge=${curledAfterEdgeUi.panel?.edges.find((e) => e.checked === 'true')?.name} class=${curledAfterEdgeUi.paperClass}`
+  )
   await app.settle()
-  const afterEdge = await readNoteFile(notesDir, noteId)
+  const curledAfterEdge = await readNoteFile(notesDir, LEGACY_CURLED_ID)
   check(
-    'explicitly choosing an edge replaces the legacy curled value on disk',
-    afterEdge?.style?.paperEdge === 'deckled',
-    JSON.stringify(afterEdge?.style?.paperEdge)
+    'the legacy curled value is still on disk after an explicit edge choice (only the material is ever written)',
+    curledAfterEdge?.style?.paperEdge === 'curled',
+    JSON.stringify(curledAfterEdge?.style?.paperEdge)
   )
-  legacyPanel = await uiState(legacyWindow.cdp)
-  check(
-    'after choosing a real edge the picker marks that choice',
-    legacyPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Deckled',
-    JSON.stringify(legacyPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
-  )
+  await app.closeNoteWindow(LEGACY_CURLED_ID)
 }
 
 /* ------------------------------------------------------------------- the run */
@@ -1736,7 +1898,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
 async function main() {
   const report = createReport()
   const { log, check, error, summary } = report
-  log('Medieval Sticky Notes - paper-appearance integration harness (IPC, rendering, popover)')
+  log('Medieval Sticky Notes - paper-appearance integration harness (IPC, rendering, popover, legacy fields)')
   log(`date:        ${new Date().toISOString()}`)
   log(`platform:    ${os.type()} ${os.release()}`)
   log(`node:        ${process.version}`)
@@ -1748,15 +1910,30 @@ async function main() {
   let notesDir = null
 
   try {
+    // The two legacy notes have to be on disk *before* the run that reads them starts, so the
+    // notes folder is resolved with a short probe launch, which is then stopped; the notes are
+    // written, and the real run launches over them (the app loads every note once, at startup).
+    const probe = await App.launch({ label: 'probe', port: PORT, userDataDir: USER_DATA_DIR })
+    const probePaths = await probe.evalPanel('window.devApi.getPaths()')
+    if (!probePaths) throw new Error('no storage paths: the storage layer failed to initialise')
+    notesDir = probePaths.notes
+    await probe.dispose()
+    log(`  notes folder: ${notesDir}`)
+
+    await seedNoteFile(notesDir, legacyNote(LEGACY_ID, LEGACY_STYLE))
+    await seedNoteFile(notesDir, legacyNote(LEGACY_CURLED_ID, LEGACY_CURLED_STYLE))
+    log(`  seeded legacy notes: ${LEGACY_ID}, ${LEGACY_CURLED_ID}`)
+    log('')
+
     app = await App.launch({ label: 'run', port: PORT, userDataDir: USER_DATA_DIR })
     const paths = await app.evalPanel('window.devApi.getPaths()')
     if (!paths) throw new Error('no storage paths: the storage layer failed to initialise')
     notesDir = paths.notes
-    log(`  notes folder: ${notesDir}`)
 
     await sectionIpc(app, report, created)
     await sectionRendering(app, report, created, notesDir)
     await sectionPopover(app, report, created, notesDir)
+    await sectionLegacy(app, report, notesDir)
   } catch (err) {
     error(err)
   } finally {
@@ -1767,6 +1944,15 @@ async function main() {
       log('')
       log('Cleanup skipped: the app or panel was already unavailable.')
       log(`Cleanup not attempted for ${created.length} harness-created note(s).`)
+    }
+    // The seeded notes are not part of `created`, so they are removed by hand - after the app has
+    // stopped, so it cannot rewrite one on its way out.
+    if (notesDir) {
+      log('')
+      log('=== Cleanup: remove the legacy notes this harness seeded ===')
+      await rm(join(notesDir, `${LEGACY_ID}${NOTE_SUFFIX}`), { force: true }).catch(() => {})
+      await rm(join(notesDir, `${LEGACY_CURLED_ID}${NOTE_SUFFIX}`), { force: true }).catch(() => {})
+      log(`Removed seeded notes: ${LEGACY_ID}, ${LEGACY_CURLED_ID}.`)
     }
   }
 

@@ -176,11 +176,11 @@ function registerNoteIpc(): void {
     setNoteInitials(noteId, normalizeInitials((payload as { initials?: unknown }).initials))
   })
 
-  // Phase 6C3: the paper appearance - its material, its edge and the five detail switches.
-  // The payload is untrusted, so it is handed to the manager *unread*: normalisation happens
-  // inside the manager, through the same shared helper the vocabulary lives in, so an unknown
-  // or malformed value falls back to the approved default instead of being written through.
-  // Only the normalised appearance comes back - never the note, its document or its file.
+  // Phase 7D3: the paper material only. The payload is untrusted, so it is handed to the
+  // manager *unread*: normalisation happens inside the manager, through the same shared helper
+  // the vocabulary lives in, so an unknown or malformed value falls back to the approved default
+  // instead of being written through. The note's legacy edge and detail fields are left exactly
+  // as they are. Only the accepted material comes back - never the note, its document or its file.
   ipcMain.handle('note:set-paper', (event, payload: unknown): SetPaperResult => {
     const noteId = noteIdForEvent(event)
     if (!noteId) return { ok: false, error: 'not a note window' }

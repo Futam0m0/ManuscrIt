@@ -33,10 +33,12 @@ import {
   isPaperEdge,
   isPaperMaterial,
   normalizePaper,
+  normalizePaperMaterial,
   paperClasses,
   paperEdgeSelection,
   paperFromStyle,
-  withPaper
+  withPaper,
+  withPaperMaterial
 } from './paper.ts'
 
 /* ----------------------------------------------------------------- materials */
@@ -443,6 +445,161 @@ test('withPaper round-trips through paperFromStyle unchanged', () => {
     edge: 'curled',
     details: { texture: true, fibres: false, ageing: false, depth: true, curl: false }
   })
+})
+
+/* ------------------------------------------------------ normalizePaperMaterial */
+
+/*
+ * The material-only persistence path (Phase 7D3) validates exactly one axis. These lock down
+ * the rule the main process relies on: a real material id passes through untouched, and
+ * anything else - an unknown id, the wrong type, or a whole appearance object - falls back to
+ * the approved default rather than reaching a note.
+ */
+
+test('normalizePaperMaterial accepts every real material id unchanged', () => {
+  for (const material of PAPER_MATERIALS) {
+    assert.equal(normalizePaperMaterial(material.id), material.id)
+  }
+})
+
+test('normalizePaperMaterial falls back to aged-parchment for anything unusable', () => {
+  for (const bad of [
+    'parchment',
+    'VELLUM',
+    'vellum ', // trailing space
+    '',
+    'aged-parchment-extra',
+    'plutonium',
+    42,
+    true,
+    null,
+    undefined,
+    {},
+    [],
+    { material: 'vellum' } // a whole appearance is not a material id
+  ]) {
+    assert.equal(
+      normalizePaperMaterial(bad),
+      DEFAULT_PAPER_MATERIAL,
+      `material ${JSON.stringify(bad)}`
+    )
+  }
+})
+
+/* -------------------------------------------------------- withPaperMaterial */
+
+/*
+ * The material-only writer. Its whole reason to exist is that it must **not** touch the legacy
+ * `paperEdge` / `paperDetails` fields (or anything else): a note that stored a torn edge, a
+ * curled edge or any combination of the five details keeps them exactly as they were when its
+ * material changes. These are the backwards-compatibility guarantees of Phase 7D3.
+ */
+
+test('withPaperMaterial changes only the material', () => {
+  const next = withPaperMaterial(
+    {
+      paperMaterial: 'aged-parchment',
+      paperEdge: 'torn',
+      paperDetails: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
+    },
+    'vellum'
+  )
+  assert.equal(next.paperMaterial, 'vellum')
+  assert.equal(next.paperEdge, 'torn', 'the legacy edge is untouched')
+  assert.deepEqual(next.paperDetails, {
+    texture: true,
+    fibres: true,
+    ageing: true,
+    depth: true,
+    curl: true
+  })
+})
+
+test('withPaperMaterial keeps a legacy curled edge exactly as it was', () => {
+  const next = withPaperMaterial(
+    { paperMaterial: 'aged-parchment', paperEdge: 'curled', paperDetails: {} },
+    'weathered-parchment'
+  )
+  assert.equal(next.paperMaterial, 'weathered-parchment')
+  assert.equal(next.paperEdge, 'curled', 'even the legacy curled value is carried through')
+})
+
+test('withPaperMaterial preserves ink, font, illuminated initials, pinning and future fields', () => {
+  const next = withPaperMaterial(
+    {
+      paperMaterial: 'aged-parchment',
+      paperEdge: 'straight',
+      paperDetails: { curl: false },
+      fontFamily: "'EB Garamond', Georgia, serif",
+      inkColour: '#23456b',
+      illuminatedInitials: {
+        mode: 'paragraph',
+        treatment: 'blue-gold',
+        size: 'large',
+        face: 'cormorant-garamond'
+      },
+      pinned: true,
+      futureProperty: { some: 'value' }
+    },
+    'vellum'
+  )
+
+  assert.equal(next.fontFamily, "'EB Garamond', Georgia, serif")
+  assert.equal(next.inkColour, '#23456b')
+  assert.deepEqual(next.illuminatedInitials, {
+    mode: 'paragraph',
+    treatment: 'blue-gold',
+    size: 'large',
+    face: 'cormorant-garamond'
+  })
+  assert.equal(next.pinned, true)
+  assert.deepEqual(next.futureProperty, { some: 'value' }, 'an unknown future field survives')
+  assert.equal(next.paperMaterial, 'vellum')
+  assert.equal(next.paperEdge, 'straight')
+})
+
+test('withPaperMaterial writes a material onto a style that had none, inventing no legacy field', () => {
+  const next = withPaperMaterial({ inkColour: '#23456b' }, 'handmade-paper')
+  assert.equal(next.inkColour, '#23456b')
+  assert.equal(next.paperMaterial, 'handmade-paper')
+  assert.equal('paperEdge' in next, false, 'no legacy edge field is invented')
+  assert.equal('paperDetails' in next, false, 'no legacy details field is invented')
+})
+
+test('withPaperMaterial never mutates the style it is given', () => {
+  const style = {
+    inkColour: '#23456b',
+    paperMaterial: 'aged-parchment',
+    paperEdge: 'torn',
+    paperDetails: { fibres: true }
+  }
+  const before = JSON.stringify(style)
+  const next = withPaperMaterial(style, 'vellum')
+
+  assert.equal(JSON.stringify(style), before, 'the style is untouched')
+  assert.notEqual(next, style, 'a fresh object is returned')
+  assert.equal(next.paperMaterial, 'vellum')
+})
+
+test('withPaperMaterial normalises an unusable material rather than erroring', () => {
+  const style = { inkColour: '#23456b', paperEdge: 'torn', paperDetails: { fibres: true } }
+  for (const bad of ['nonsense', 42, true, null, undefined, {}, []]) {
+    const next = withPaperMaterial(style, bad)
+    assert.equal(next.paperMaterial, DEFAULT_PAPER_MATERIAL, `material ${JSON.stringify(bad)}`)
+    assert.equal(next.paperEdge, 'torn', 'and the legacy edge is still carried through')
+    assert.deepEqual(next.paperDetails, { fibres: true })
+  }
+})
+
+test('withPaperMaterial round-trips the material, and reads the legacy fields back untouched', () => {
+  const stored = withPaperMaterial(
+    { paperEdge: 'curled', paperDetails: { fibres: true } },
+    'handmade-paper'
+  )
+  const read = paperFromStyle(stored)
+  assert.equal(read.material, 'handmade-paper')
+  assert.equal(read.edge, 'curled', 'the stored legacy edge is read back')
+  assert.equal(read.details.fibres, true, 'the stored legacy detail is read back')
 })
 
 /* ---------------------------------------------------------------- paperClasses */

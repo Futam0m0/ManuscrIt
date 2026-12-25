@@ -38,7 +38,7 @@ import {
 import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFile'
 import { DEFAULT_INITIALS, withInitials } from '../../shared/illuminatedInitials'
 import { withInk } from '../../shared/richText'
-import { paperFromStyle, withPaper } from '../../shared/paper'
+import { paperFromStyle, withPaperMaterial } from '../../shared/paper'
 import { computeResizedBounds, type Bounds } from '../../shared/resize'
 import type { LibraryNote } from '../../shared/library'
 import { listLibrary, searchLibrary } from '../library/noteLibrary'
@@ -415,35 +415,37 @@ export function setNoteInitials(noteId: string, initials: unknown): void {
 }
 
 /**
- * Change a note's paper appearance: its material, its edge, and the five detail switches.
+ * Change a note's paper material.
  *
- * Only `style.paperMaterial`, `style.paperEdge` and `style.paperDetails` ever move. The
- * appearance arrives over IPC and is therefore untrusted, so it is normalised by the shared
- * helper first - an unknown material, edge or detail value falls back to the approved default
- * rather than being written through. `withPaper` spreads the rest of the style, so the ink,
- * the font, the illuminated initials, the pinning and any future style field are carried over
- * untouched, exactly as the ink and illuminated-initial setters do.
+ * Only `style.paperMaterial` ever moves. The legacy `style.paperEdge` and `style.paperDetails`
+ * a note may already carry are left exactly as they are - they are neither rewritten nor
+ * normalised - so a note written by an earlier phase keeps them untouched. The material arrives
+ * over IPC and is therefore untrusted, so it is normalised by the shared helper first: an
+ * unknown or malformed value falls back to the approved default rather than being written
+ * through. `withPaperMaterial` spreads the rest of the style, so the ink, the font, the
+ * illuminated initials, the pinning and any future style field are carried over untouched,
+ * exactly as the ink and illuminated-initial setters do.
  *
  * The write goes through the repository's debounced autosave queue, so the note's in-memory
  * state and its file stay in step without a second persistence path. Nothing is pushed back
  * to the renderer for the same reason the ink and illuminated-initial setters stay silent:
  * the caller already holds the value it just chose, and echoing it would fight the renderer.
  *
- * Only the *normalised* appearance is returned - never the note, its document or its file.
- * An unusable id is refused before the registry is touched, and an id with no note is
- * reported as a failure rather than throwing.
+ * Only the *accepted material* is returned - never the note, its document or its file. An
+ * unusable id is refused before the registry is touched, and an id with no note is reported as
+ * a failure rather than throwing.
  */
-export function setNotePaper(noteId: string, appearance: unknown): SetPaperResult {
+export function setNotePaper(noteId: string, material: unknown): SetPaperResult {
   if (!isSafeNoteId(noteId)) return { ok: false, error: 'not a valid note id' }
   const repo = requireRepository()
   const current = repo.get(noteId)
   if (!current) return { ok: false, error: 'no such note' }
 
-  const next = repo.update(noteId, { style: withPaper(current.style, appearance) })
+  const next = repo.update(noteId, { style: withPaperMaterial(current.style, material) })
   if (!next) return { ok: false, error: 'no such note' }
 
   notifyChanged()
-  return { ok: true, paper: paperFromStyle(next.style) }
+  return { ok: true, paper: paperFromStyle(next.style).material }
 }
 
 /** Write every pending change. Used when the application is quitting. */

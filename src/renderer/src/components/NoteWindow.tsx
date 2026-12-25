@@ -57,11 +57,12 @@ export default function NoteWindow() {
    */
   const [initialsChoice, setInitialsChoice] = useState<IlluminatedInitialsStyle | null>(null)
   /**
-   * The paper appearance the user has just chosen. The main process stores it and
+   * The paper appearance the user has just chosen. The main process stores the material and
    * deliberately never pushes a note state back (see `setNotePaper`), so without a local copy
    * a change would not show until the note was closed and reopened. It previews the choice
-   * immediately; a save the renderer can see fail - an IPC rejection or `{ ok: false }` - puts
-   * it back to the last appearance the main process *accepted* (`paperSaved` below).
+   * immediately - the material, and (until Phase 7D6) the edge and details the popover still
+   * offers locally; a save the renderer can see fail - an IPC rejection or `{ ok: false }` - puts
+   * the material back to the last one the main process *accepted* (`paperSaved` below).
    */
   const [paperChoice, setPaperChoice] = useState<PaperAppearance | null>(null)
   /** Whether the paper-appearance panel is showing. */
@@ -69,19 +70,19 @@ export default function NoteWindow() {
   /** The problem the last paper save reported, if it failed. */
   const [paperError, setPaperError] = useState<string | null>(null)
   /**
-   * What the paper panel knows the main process has accepted: the last accepted appearance, the
+   * What the paper panel knows the main process has accepted: the last accepted material, the
    * save ids that tell a stale reply from a current one, and which saves are still in flight.
    *
-   * A resolved `noteApi.setPaper()` means the main process took the appearance into its in-memory
+   * A resolved `noteApi.setPaper()` means the main process took the material into its in-memory
    * state - not that it reached the disk; an asynchronous disk-write failure is recorded by the
    * main process's own write queue and never returned through `setPaper()`. The main process never
    * echoes a note state back, so this is the only record of what it holds and `paperChoice` above is
    * merely a preview of it. It matters because a failure the renderer does receive has to go back to
-   * the last appearance that was accepted - which is not the same thing as the appearance the note
+   * the last material that was accepted - which is not the same thing as the material the note
    * opened with once a save has been accepted; and because a save accepted late has to bring the
    * preview into line with it.
    */
-  const paperSaved = useRef<PaperSaveState>(paperSaveState(DEFAULT_PAPER))
+  const paperSaved = useRef<PaperSaveState>(paperSaveState(DEFAULT_PAPER.material))
 
   const dragOrigin = useRef<{ x: number; y: number } | null>(null)
   const resizeOrigin = useRef<{
@@ -107,13 +108,13 @@ export default function NoteWindow() {
     }
   }, [])
 
-  // The appearance a note opens with is the first one known to have been accepted (it is what the
+  // The material a note opens with is the first one known to have been accepted (it is what the
   // stored style reads as). Seeding `paperSaved` from it is what lets a failed save fall back to the
-  // last accepted appearance instead of to this one. Once a save has been started the note is not
+  // last accepted material instead of to this one. Once a save has been started the note is not
   // read again, so a later push cannot undo what the user has since chosen.
   useEffect(() => {
     if (!state || paperSaved.current.latest > 0) return
-    paperSaved.current = paperSaveState(paperFromStyle(state.note.style))
+    paperSaved.current = paperSaveState(paperFromStyle(state.note.style).material)
   }, [state])
 
   // The panel closes on a press outside it, or on Escape. It is a child of `.note` and its
@@ -253,20 +254,21 @@ export default function NoteWindow() {
   }, [])
 
   /**
-   * A new, complete paper appearance: preview it here and save it through the existing
-   * `setPaper` IPC.
+   * A new paper appearance: preview it here and save its material through the existing `setPaper`
+   * IPC.
    *
-   * Every change sends the **whole** appearance (`{ material, edge, details }`). `withPaper()`
-   * normalises whatever it is given, so a partial payload would silently reset every field it
-   * left out - a material change would clear the edge and all five details.
+   * Since Phase 7D3 the material is the only axis the note persists, so only `next.material` is
+   * sent - the main process writes `style.paperMaterial` and leaves the note's legacy edge and
+   * detail fields exactly as they are. The whole appearance is still previewed locally, because the
+   * popover (until Phase 7D6) and the stylesheet still paint the edge and the five details.
    *
-   * The save is not awaited before the preview: the note repaints from `paperChoice` on this
-   * render, so a change is visible immediately and never needs the note re-opening. The reply is
-   * then folded into `paperSaved`, which decides what a failure rolls back to, which replies are
-   * still relevant, and whether the preview has to catch up to a save the main process accepted
-   * late. A reply only ever means the main process *accepted* the appearance, or that the IPC
-   * itself failed - the disk write that follows is the main process's own queue, with no queue
-   * here and no way for a disk-write failure to reach this handler.
+   * The save is not awaited before the preview: the note repaints from `paperChoice` on this render,
+   * so a change is visible immediately and never needs the note re-opening. The reply is then folded
+   * into `paperSaved`, which decides what a failure rolls the material back to, which replies are
+   * still relevant, and whether the preview has to catch up to a material the main process accepted
+   * late. A reply only ever means the main process *accepted* the material, or that the IPC itself
+   * failed - the disk write that follows is the main process's own queue, with no queue here and no
+   * way for a disk-write failure to reach this handler.
    */
   const handlePaperChange = useCallback((next: PaperAppearance) => {
     const { state: started, request } = beginPaperSave(paperSaved.current)
@@ -279,21 +281,25 @@ export default function NoteWindow() {
       // Read at reply time, not at request time: a newer save may have been started - or even
       // acknowledged - while this one was in flight, and where this reply fits among them is
       // exactly what decides whether it still counts.
-      const outcome = settlePaperSave(paperSaved.current, request, next, failure)
+      const outcome = settlePaperSave(paperSaved.current, request, next.material, failure)
       paperSaved.current = outcome.state
-      // The save did not reach the main process: put the preview back to the last appearance it
-      // accepted - which is the one an earlier successful save left there, not necessarily the one
-      // the note opened with - and say why, so the panel never shows an appearance the main process
-      // is not holding.
+      // The save did not reach the main process: put the material back to the last one it accepted -
+      // which is the one an earlier successful save left there, not necessarily the one the note
+      // opened with - and say why, so the panel never shows a material the main process is not
+      // holding.
       if (outcome.error !== null) setPaperError(outcome.error)
-      // A save that the main process accepted while the user had already moved past it leaves the
-      // preview alone; one that turns out to be the newest accepted appearance brings the preview
-      // back to it.
-      if (outcome.preview !== null) setPaperChoice(outcome.preview)
+      // A reply only ever moves the material: the edge and the details are previewed locally and are
+      // not persisted, so they are never rolled back. `null` means "leave the material alone" - a
+      // save the user has already moved past; otherwise the preview catches up to (or falls back to)
+      // the accepted material, keeping the edge and details currently on screen.
+      if (outcome.preview !== null) {
+        const material = outcome.preview
+        setPaperChoice((current) => (current ? { ...current, material } : current))
+      }
     }
 
     void window.noteApi
-      .setPaper(next)
+      .setPaper(next.material)
       .then((result) => {
         settle(result.ok ? null : result.error ?? 'Could not save the paper appearance.')
       })

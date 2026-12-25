@@ -266,6 +266,17 @@ export function normalizePaper(value: unknown): PaperAppearance {
   }
 }
 
+/**
+ * Coerce an untrusted value into a valid material id.
+ *
+ * An unknown, missing or incorrectly typed value falls back to `aged-parchment` (the approved
+ * default), so a caller can never write a material the app cannot paint. This is the *only*
+ * axis the material-only persistence path validates.
+ */
+export function normalizePaperMaterial(value: unknown): PaperMaterialId {
+  return isPaperMaterial(value) ? value : DEFAULT_PAPER_MATERIAL
+}
+
 /* --------------------------------------------------------------- style reading */
 
 /**
@@ -302,6 +313,26 @@ export function withPaper(style: NoteStyle | undefined, appearance: unknown): St
     paperMaterial: next.material,
     paperEdge: next.edge,
     paperDetails: { ...next.details }
+  }
+}
+
+/**
+ * A copy of `style` with a new paper **material**, and nothing else changed.
+ *
+ * This is the material-only writer the new design uses: only `style.paperMaterial` moves. The
+ * legacy `style.paperEdge` and `style.paperDetails` are carried through exactly as they were -
+ * they are neither written nor normalised - and every unrelated field (ink, font, illuminated
+ * initials, pinning and any future style property) is preserved by the spread. An unknown or
+ * malformed material falls back to `aged-parchment` rather than being written through.
+ *
+ * Neither the style nor the material is mutated: the returned object is a fresh copy. `style`
+ * is not required to carry a paper material already - a note written before the paper existed
+ * simply gains one.
+ */
+export function withPaperMaterial(style: NoteStyle | undefined, material: unknown): StyleWithPaper {
+  return {
+    ...(style ?? {}),
+    paperMaterial: normalizePaperMaterial(material)
   }
 }
 

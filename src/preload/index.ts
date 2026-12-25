@@ -9,7 +9,7 @@ import type {
   SetPaperResult
 } from '../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
-import type { PaperAppearance } from '../shared/paper'
+import type { PaperMaterialId } from '../shared/paper'
 import type { LibraryNote } from '../shared/library'
 
 /**
@@ -74,11 +74,12 @@ const noteApi = {
     ipcRenderer.send('note:set-initials', { initials })
   },
   /**
-   * Change this note's paper appearance: its material, its edge and the five detail
-   * switches. The appearance is untrusted, so the main process normalises it; only the
-   * normalised appearance comes back, never the note or its file.
+   * Change this note's paper material. The material is untrusted, so the main process
+   * normalises it and writes only `style.paperMaterial`, leaving the note's legacy edge and
+   * detail fields exactly as they are; only the accepted material comes back, never the note
+   * or its file.
    */
-  setPaper: (paper: PaperAppearance): Promise<SetPaperResult> =>
+  setPaper: (paper: PaperMaterialId): Promise<SetPaperResult> =>
     ipcRenderer.invoke('note:set-paper', { paper }),
   /** Temporary Phase 2 development control: create another note. */
   createNote: (): void => {

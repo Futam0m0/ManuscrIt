@@ -21,12 +21,15 @@
  *  - no helper mutates the appearance it is handed.
  *
  * The second half covers the save bookkeeping, which is what decides where a save the renderer can
- * see fail puts the note back - and which appearance the panel should be showing after each reply.
- * A resolved `setPaper` means the main process **accepted** the appearance into its in-memory state,
- * not that it reached the disk, so the renderer tracks the last accepted appearance. The main
- * process never echoes a note state back, so the renderer cannot ask it what it holds and has to
- * remember for itself; the cases that matter are the ones a fast user produces by changing two
- * settings while the first save is still in flight, where the replies can land in any order.
+ * see fail puts the note back - and which **material** the panel should be showing after each
+ * reply. Since Phase 7D3 only the material is persisted, so the bookkeeping tracks a material and
+ * nothing else: the edge and the details are previews the note paints but no longer stores, and a
+ * reply never moves them. A resolved `setPaper` means the main process **accepted** the material
+ * into its in-memory state, not that it reached the disk, so the renderer tracks the last accepted
+ * material. The main process never echoes a note state back, so the renderer cannot ask it what it
+ * holds and has to remember for itself; the cases that matter are the ones a fast user produces by
+ * changing two settings while the first save is still in flight, where the replies can land in any
+ * order.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -266,27 +269,31 @@ test('no helper mutates the appearance it is handed', () => {
 /**
  * The save bookkeeping from `paperAppearance.ts`, driven the way `NoteWindow.tsx` drives it.
  *
- * `opened` is a note as the panel first sees it: the bookkeeping *and* the appearance the panel is
+ * `opened` is a note as the panel first sees it: the bookkeeping *and* the material the panel is
  * showing. `send` is a change being made - the preview moves at once, before any reply, and the
  * alert is cleared, exactly as `handlePaperChange` does. `reply` is the main process answering: a
- * success means it **accepted** the appearance into its in-memory state (not that the disk write
+ * success means it **accepted** the material into its in-memory state (not that the disk write
  * that follows has happened), and a failure is one the renderer can actually receive - an IPC
  * rejection or `{ ok: false }`. `reply` folds the answer into the bookkeeping and moves the preview
  * the way `NoteWindow` would. Keeping both halves together is the point: the cases that matter are
  * about where the *preview* ends up, not only about what `accepted` becomes.
+ *
+ * Only the material flows through here now (Phase 7D3): the preview these helpers carry is a
+ * material, because that is the only axis the note persists. The edge and the details are
+ * preview-only and are never touched by a reply.
  */
-function opened(initial) {
-  return { save: paperSaveState(initial), preview: initial, error: null }
+function opened(material) {
+  return { save: paperSaveState(material), preview: material, error: null }
 }
 
-function send(note, paper) {
+function send(note, material) {
   const { state, request } = beginPaperSave(note.save)
   // A change clears the alert before any reply, as the real handler does.
-  return { save: state, preview: paper, error: null, request }
+  return { save: state, preview: material, error: null, request }
 }
 
-function reply(note, request, paper, failure = null) {
-  const outcome = settlePaperSave(note.save, request, paper, failure)
+function reply(note, request, material, failure = null) {
+  const outcome = settlePaperSave(note.save, request, material, failure)
   // `null` means "leave this alone", so the previous preview and alert carry through.
   return {
     save: outcome.state,
@@ -295,85 +302,77 @@ function reply(note, request, paper, failure = null) {
   }
 }
 
-const aged = () => appearance({ paperMaterial: 'aged-parchment' })
-const vellum = () => setMaterial(appearance(), 'vellum')
-const weathered = () => setMaterial(appearance(), 'weathered-parchment')
+const aged = () => 'aged-parchment'
+const vellum = () => 'vellum'
+const weathered = () => 'weathered-parchment'
 /** A failure the renderer can actually receive - not an asynchronous disk-write failure. */
 const REJECTED = 'setPaper was rejected'
 
-test('a rejected save falls back to the last appearance the main process accepted, not the one the note opened with', () => {
+test('a rejected save falls back to the last material the main process accepted, not the one the note opened with', () => {
   // The scenario from the first review. The main process never echoes a note state back, so the
-  // appearance the note opened with is the only other thing the renderer could fall back to - and
+  // material the note opened with is the only other thing the renderer could fall back to - and
   // falling back to it would throw away a save the main process had already accepted.
   let note = opened(aged())
 
   // 1. Vellum is chosen, and the save is accepted.
-  const vellumAppearance = setEdge(setMaterial(aged(), 'vellum'), 'deckled')
-  const first = send(note, vellumAppearance)
-  note = reply(first, first.request, vellumAppearance, null)
-  assert.equal(note.save.accepted.material, 'vellum', 'vellum is now the appearance the main process holds')
-  assert.equal(note.preview.material, 'vellum', 'and the preview shows it')
+  const first = send(note, vellum())
+  note = reply(first, first.request, vellum(), null)
+  assert.equal(note.save.accepted, 'vellum', 'vellum is now the material the main process holds')
+  assert.equal(note.preview, 'vellum', 'and the preview shows it')
 
   // 2. Weathered parchment is chosen, and that save is rejected.
-  const weatheredAppearance = setMaterial(vellumAppearance, 'weathered-parchment')
-  const second = send(note, weatheredAppearance)
-  note = reply(second, second.request, weatheredAppearance, REJECTED)
+  const second = send(note, weathered())
+  note = reply(second, second.request, weathered(), REJECTED)
 
-  // 3. The note goes back to vellum - the last appearance the main process accepted.
-  assertComplete(note.preview)
-  assert.equal(note.preview.material, 'vellum', 'back to vellum')
-  assert.notEqual(
-    note.preview.material,
-    'aged-parchment',
-    'never back to the appearance the note opened with'
-  )
-  assert.equal(note.preview.edge, 'deckled', 'the rollback is the whole appearance, not just the material')
+  // 3. The note goes back to vellum - the last material the main process accepted.
+  assert.equal(note.preview, 'vellum', 'back to vellum')
+  assert.notEqual(note.preview, 'aged-parchment', 'never back to the material the note opened with')
   assert.equal(note.error, REJECTED, 'and the panel is given the reason it was rejected')
-  assert.equal(note.save.accepted.material, 'vellum', 'what the main process accepted is unchanged')
+  assert.equal(note.save.accepted, 'vellum', 'what the main process accepted is unchanged')
 })
 
 test('the five-step reproduction: the preview catches up to a save that is accepted late', () => {
   // The scenario from the second review. A newer save is rejected first and rolls the preview back;
-  // an older save is then accepted. The older appearance is now what the main process holds, so the
+  // an older save is then accepted. The older material is now what the main process holds, so the
   // preview has to follow it - the bug was that it stayed on what the rejected save rolled back to.
   // 1. The note opens as aged parchment.
   let note = opened(aged())
-  assert.equal(note.preview.material, 'aged-parchment')
-  assert.equal(note.save.accepted.material, 'aged-parchment')
+  assert.equal(note.preview, 'aged-parchment')
+  assert.equal(note.save.accepted, 'aged-parchment')
 
   // 2. Request 1 saves vellum, and previews it immediately.
   const first = send(note, vellum())
   note = first
-  assert.equal(note.preview.material, 'vellum', 'a change previews before any reply')
+  assert.equal(note.preview, 'vellum', 'a change previews before any reply')
 
   // 3. Request 2 saves weathered parchment, and its preview takes over.
   const second = send(note, weathered())
   note = second
-  assert.equal(note.preview.material, 'weathered-parchment')
+  assert.equal(note.preview, 'weathered-parchment')
 
   // 4. Request 2 is rejected first, so the preview rolls back to what the main process holds.
   note = reply(note, second.request, weathered(), REJECTED)
-  assert.equal(note.preview.material, 'aged-parchment', 'the rejected newer save rolls the preview back')
-  assert.equal(note.save.accepted.material, 'aged-parchment')
+  assert.equal(note.preview, 'aged-parchment', 'the rejected newer save rolls the preview back')
+  assert.equal(note.save.accepted, 'aged-parchment')
   assert.equal(note.error, REJECTED)
 
   // 5. Request 1 is accepted afterwards.
   note = reply(note, first.request, vellum(), null)
-  assert.equal(note.save.accepted.material, 'vellum', 'vellum is what the main process now holds')
-  assert.equal(note.preview.material, 'vellum', 'and the visible preview agrees with it')
-  assert.notEqual(note.preview.material, 'aged-parchment', 'it does not stay on aged parchment')
+  assert.equal(note.save.accepted, 'vellum', 'vellum is what the main process now holds')
+  assert.equal(note.preview, 'vellum', 'and the visible preview agrees with it')
+  assert.notEqual(note.preview, 'aged-parchment', 'it does not stay on aged parchment')
 })
 
 test('the panel is told to show a failure, and told nothing when a save succeeds', () => {
   const good = send(opened(aged()), vellum())
   const succeeded = reply(good, good.request, vellum(), null)
   assert.equal(succeeded.error, null, 'a successful save raises no alert')
-  assert.equal(succeeded.save.accepted.material, 'vellum')
+  assert.equal(succeeded.save.accepted, 'vellum')
 
   const bad = send(succeeded, weathered())
   const failed = reply(bad, bad.request, weathered(), REJECTED)
   assert.equal(failed.error, REJECTED, 'a failed save carries the reason the renderer received')
-  assert.equal(failed.preview.material, 'vellum', 'and the preview falls back to the last accepted appearance')
+  assert.equal(failed.preview, 'vellum', 'and the preview falls back to the last accepted material')
 })
 
 /* -------------------------------------------------- overlapping saves */
@@ -386,20 +385,20 @@ test('an earlier success is the accepted fallback, and the preview follows it, w
   note = second
 
   // The earlier save is accepted while the newer one is still in flight. It really was accepted, so
-  // it - not the appearance the note opened with - is what a later failure falls back to. The newer
+  // it - not the material the note opened with - is what a later failure falls back to. The newer
   // save owns the preview for now, so the earlier success does not disturb it.
   note = reply(note, first.request, vellum(), null)
-  assert.equal(note.save.accepted.material, 'vellum', 'the earlier save was accepted')
+  assert.equal(note.save.accepted, 'vellum', 'the earlier save was accepted')
   assert.equal(note.save.latest, second.request, 'and the newer save is still the newest')
-  assert.equal(note.preview.material, 'weathered-parchment', 'so its preview is left alone')
+  assert.equal(note.preview, 'weathered-parchment', 'so its preview is left alone')
 
   const failed = reply(note, second.request, weathered(), REJECTED)
-  assert.equal(failed.save.accepted.material, 'vellum', 'the newer failure fell back to the earlier save')
-  assert.equal(failed.preview.material, 'vellum', 'and the preview agrees with the accepted appearance')
+  assert.equal(failed.save.accepted, 'vellum', 'the newer failure fell back to the earlier save')
+  assert.equal(failed.preview, 'vellum', 'and the preview agrees with the accepted material')
   assert.equal(failed.error, REJECTED)
 })
 
-test('an older success never displaces a newer accepted appearance', () => {
+test('an older success never displaces a newer accepted material', () => {
   let note = opened(aged())
   const first = send(note, vellum())
   note = first
@@ -408,14 +407,14 @@ test('an older success never displaces a newer accepted appearance', () => {
 
   // The newer save is accepted first...
   note = reply(note, second.request, weathered(), null)
-  assert.equal(note.save.accepted.material, 'weathered-parchment')
-  assert.equal(note.preview.material, 'weathered-parchment')
+  assert.equal(note.save.accepted, 'weathered-parchment')
+  assert.equal(note.preview, 'weathered-parchment')
 
-  // ...and the older reply lands afterwards. It must not put the older appearance back, in the
+  // ...and the older reply lands afterwards. It must not put the older material back, in the
   // panel or in what the main process is taken to hold.
   const older = reply(note, first.request, vellum(), null)
-  assert.equal(older.save.accepted.material, 'weathered-parchment', 'the older success is ignored')
-  assert.equal(older.preview.material, 'weathered-parchment', 'and never overwrites the newer preview')
+  assert.equal(older.save.accepted, 'weathered-parchment', 'the older success is ignored')
+  assert.equal(older.preview, 'weathered-parchment', 'and never overwrites the newer preview')
 })
 
 test('a stale failure neither rolls the preview back nor displays a stale error', () => {
@@ -429,13 +428,13 @@ test('a stale failure neither rolls the preview back nor displays a stale error'
   // so there is nothing to undo and nothing to say.
   const inFlight = reply(note, first.request, vellum(), 'the first save failed')
   assert.equal(inFlight.error, null, 'a stale failure says nothing')
-  assert.equal(inFlight.preview.material, 'weathered-parchment', 'and does not roll the preview back')
-  assert.equal(inFlight.save.accepted.material, 'aged-parchment', 'and accepts nothing')
+  assert.equal(inFlight.preview, 'weathered-parchment', 'and does not roll the preview back')
+  assert.equal(inFlight.save.accepted, 'aged-parchment', 'and accepts nothing')
 
   // Even once the newer save is accepted, the stale failure has changed nothing.
   const newest = reply(inFlight, second.request, weathered(), null)
-  assert.equal(newest.save.accepted.material, 'weathered-parchment')
-  assert.equal(newest.preview.material, 'weathered-parchment')
+  assert.equal(newest.save.accepted, 'weathered-parchment')
+  assert.equal(newest.preview, 'weathered-parchment')
   assert.equal(newest.error, null, 'and no stale error was raised along the way')
 })
 
@@ -470,7 +469,7 @@ test('save ids only increase, and starting a save accepts nothing', () => {
   assert.deepEqual(ids, [1, 2, 3], 'each save gets a new id')
   assert.equal(save.latest, 3)
   assert.equal(save.acceptedRequest, 0, 'starting a save is not a save')
-  assert.equal(save.accepted.material, 'aged-parchment', 'so nothing is accepted by it')
+  assert.equal(save.accepted, 'aged-parchment', 'so nothing is accepted by it')
   assert.deepEqual(save.pending, [1, 2, 3], 'and all three are still waiting for a reply')
 })
 

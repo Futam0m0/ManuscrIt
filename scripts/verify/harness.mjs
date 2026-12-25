@@ -83,6 +83,25 @@ export async function readNoteFile(notesDir, id) {
   return JSON.parse(await readFile(join(notesDir, `${id}${NOTE_SUFFIX}`), 'utf8'))
 }
 
+/**
+ * Write a note file straight into the notes folder, *before* the app is launched.
+ *
+ * The application loads every stored note once, at startup, so a file written while it is
+ * already running is never read; a note seeded this way only becomes visible to the *next*
+ * launch. The note's `style` is written verbatim, so the legacy `paperEdge` / `paperDetails`
+ * fields an earlier phase may have stored - and any unknown field - are reproduced exactly.
+ * This is how a harness proves backward compatibility against a note the app really reads
+ * from disk, rather than against a value it merely echoed back.
+ */
+export async function seedNoteFile(notesDir, note) {
+  await mkdir(notesDir, { recursive: true })
+  await writeFile(
+    join(notesDir, `${note.id}${NOTE_SUFFIX}`),
+    `${JSON.stringify(note, null, 2)}\n`,
+    'utf8'
+  )
+}
+
 /** Write the transcript and return the process exit code (0 only when nothing failed). */
 export async function writeTranscript(path, lines, failCount) {
   await writeFile(path, `${lines.join('\n')}\n`, 'utf8')
@@ -309,12 +328,18 @@ export class App {
   }
 
   /**
-   * Set an appearance through the real IPC boundary and reopen the note, so the paper layer
-   * is painted from the *persisted* appearance - which is how a note applies its NoteStyle.
+   * Set a note's paper **material** through the real IPC boundary and reopen the note, so the
+   * paper layer is painted from the material that was actually persisted.
+   *
+   * Since Phase 7D3 the material is the only paper axis a note persists: `noteApi.setPaper()`
+   * takes a single material id and `setNotePaper()` writes only `style.paperMaterial`. The edge
+   * and the five details the popover still offers preview on screen but are never written to
+   * the note, so they cannot be re-applied by reopening - a harness drives those through the
+   * note's own popover instead (see `setPreview` in paper.mjs).
    */
-  async applyAppearance(noteId, paper) {
+  async applyAppearance(noteId, material) {
     const open = await this.openNoteWindow(noteId)
-    const result = await open.cdp.evaluate(`window.noteApi.setPaper(${JSON.stringify(paper)})`)
+    const result = await open.cdp.evaluate(`window.noteApi.setPaper(${JSON.stringify(material)})`)
     if (!result?.ok) throw new Error(`setPaper failed: ${JSON.stringify(result)}`)
     await this.settle()
     await this.closeNoteWindow(noteId)
