@@ -16,9 +16,11 @@ and no paid extensions.
 an ordinary framed Windows window listing every saved parchment, newest first. From there
 you can search titles and full note text, create a note (it opens on the desktop
 immediately), open or bring an existing note forward, close a note's window *without*
-deleting its file, or permanently delete a note after a native Windows confirmation dialog.
-The dashboard remembers its size and position, and clicking its native `×` minimises it to
-the taskbar rather than quitting.
+deleting its file, or delete a note after a native Windows confirmation dialog. Deleting is
+**recoverable**: the note is moved to a **Deleted notes** area at the bottom of the
+dashboard, from which it can be **restored** into the library, or removed for good after a
+second native confirmation. The dashboard remembers its size and position, and clicking its
+native `×` minimises it to the taskbar rather than quitting.
 
 **Parchment notes on the desktop.** Each note is a frameless, transparent window that is
 re-parented into the Windows desktop shell, so it renders as part of the desktop and stays
@@ -34,13 +36,22 @@ weathered parchment, handmade paper), chosen from the Quill writing-settings pal
 material is stored per note, and notes written by earlier versions open unchanged — any
 legacy edge or detail fields they carry are preserved but no longer offered or drawn.
 
-**Display on Startup.** Each note carries its own Display on Startup preference. The
-preference is stored in the note's file and survives closing and reopening the app.
+**Startup settings.** There are two, and they are independent:
 
-**Local storage, autosave and backups.** Notes are individual JSON files; edits, moves,
-resizes and preference changes are written automatically through a debounced, serialised,
-atomic write queue. The storage folder also contains a `Backups/` folder reserved for the
-backup feature.
+- A single, application-wide **"Launch when Windows starts"** switch in the dashboard, which
+  adds or removes the application's Windows login item. The switch always shows the *effective*
+  login-item state Windows reports (so a login item the user switched off in Task Manager reads
+  as off), and a change is only shown as applied once Windows confirms it.
+- A per-note **Display on Startup** preference. When the application starts, every saved note
+  whose preference is on is put back on the desktop automatically, through the same window
+  pathway the library uses. The preference is stored in the note's file and survives closing
+  and reopening the app.
+
+**Local storage, autosave, backups and recovery.** Notes are individual JSON files; edits,
+moves, resizes and preference changes are written automatically through a debounced,
+serialised, atomic write queue. Deleting a note is recoverable, and the previous contents of a
+note are kept as bounded version history (see
+[Storage, autosave and the note files](#storage-autosave-and-the-note-files)).
 
 ---
 
@@ -56,13 +67,13 @@ backup feature.
 | Styling | Plain CSS |
 | Win32 integration | `koffi` (FFI into `user32.dll` / `kernel32.dll`) |
 
-Target platforms: **Windows 10 and Windows 11**.
+Target platform: **Windows 11** (x64). Windows 10 and other platforms have not been verified.
 
 ---
 
 ## Prerequisites
 
-- Windows 10 or Windows 11
+- Windows 11 (x64) — verified. Windows 10 has not been tested.
 - [Node.js](https://nodejs.org/) 18 or newer (developed against Node 24) — npm is bundled
   with Node
 
@@ -128,6 +139,7 @@ npm run verify
 | `scripts/verify/dashboard.mjs` | The Dashboard / Note Library behaviour |
 | `scripts/verify/paper.mjs` | Paper appearance and paper-surface behaviour |
 | `scripts/verify/smoke.mjs` | Windows desktop-layer smoke test: the note is a real `WS_CHILD` of `Progman`, an ordinary window sits above it in the z-order, the desktop-icon host is intact, movement/resizing happen at the OS level (`GetWindowRect`), the app stays resident after the last note closes, and the dashboard is a normal framed window with a working close/restore |
+| `scripts/verify/startup-restore.mjs` | Startup restoration: notes marked "Display on Startup" are put back on the desktop when the app starts |
 
 `scripts/verify/harness.mjs` holds the shared scaffolding (launching the app, the
 DevTools-protocol client, note-window helpers). Each harness writes a transcript to
@@ -162,9 +174,10 @@ src/
       components/
         Dashboard.tsx            # the user-facing Dashboard / Note Library
         NoteCard.tsx             # one library entry (title, status, excerpt, actions)
+        DeletedNoteCard.tsx      # one Deleted-notes entry (restore / delete permanently)
         SearchField.tsx          # archive search input
         EmptyState.tsx           # medieval empty-library state
-        dashboardModel.ts        # pure view-state & delete-outcome logic + unit tests
+        dashboardModel.ts        # pure view-state & delete/restore/remove outcome logic + unit tests
         NoteWindow.tsx           # the parchment note: drag, resize, rename, close
         QuillPalette.tsx         # the Quill writing-settings dropdown (ink, initials, paper)
         DevPanel.tsx             # diagnostic development controls
@@ -231,10 +244,12 @@ resolved at runtime through Electron's `app.getPath('documents')`:
 
 ```
 Documents/Medieval Sticky Notes/
-├── Notes/                 one <id>.note.json per note
+├── Notes/                      one <id>.note.json per note
 ├── Settings/
-│   └── preferences.json   application preferences
-└── Backups/               reserved for the backup feature
+│   └── preferences.json        application preferences
+└── Backups/
+    ├── Deleted/<id>.note.json  deleted notes, kept until restored or removed for good
+    └── Versions/<id>/          a note's previous contents, before each save
 ```
 
 - **One file per note.** `PersistedNote` carries `id`, `schemaVersion`, `title`, `content`,
@@ -250,6 +265,21 @@ Documents/Medieval Sticky Notes/
   `rename`s it over the target (atomic on NTFS), cleaning the temporary file up on failure.
   A corrupt, unreadable or unsupported note is reported and skipped without stopping the
   other notes from loading, and its file is never silently discarded.
+- **Recoverable deletion.** Deleting a note does not remove its file: it is **moved** into
+  `Backups/Deleted/`, keeping its UUID and its whole JSON. The dashboard's **Deleted notes**
+  area lists those files (newest first) and offers **Restore** — which moves the file back
+  into `Notes/` and refuses to overwrite a note that is already active, so an id can never be
+  duplicated — and **Delete permanently**, which removes the file after a native confirmation.
+  A file that cannot be read as a note is still listed, so it can be seen and cleared away,
+  but is reported as not restorable instead of blocking the notes around it.
+- **Bounded backup history.** Before a save replaces an existing, valid note file, its
+  **previous contents** are preserved under `Backups/Versions/<id>/`, one file per version,
+  and only the newest **five** versions of each note are kept (the oldest are pruned). A
+  backup is taken only when a *valid* existing file is actually being **changed** — an
+  identical write (the autosave queue can redeliver one) adds nothing, so there is no backup
+  per keystroke. Backups are best-effort: a failure to write one is swallowed and can never
+  corrupt or prevent the primary atomic save. Deleted-note recovery is kept separately under
+  `Backups/Deleted/`.
 - **Loading is not displaying.** The notes folder is scanned and every valid note is loaded
   into memory and listed in the Dashboard; note windows are opened on demand.
 
@@ -261,8 +291,8 @@ Documents/Medieval Sticky Notes/
   per note (`frame: false`, `transparent: true`, `resizable: false`) is created on demand,
   attached to the desktop layer on `ready-to-show`, and kept in sync with the real Win32
   rectangle after every move or resize. A note's *data* lives in the repository, so
-  **closing** a note only closes its window (its file and its entry survive) while
-  **deleting** one removes both.
+  **closing** a note only closes its window (its file and its entry survive), while
+  **deleting** one drops its entry and moves its file to `Backups/Deleted/` (recoverable).
 - **Dragging** is done by the renderer reporting pointer deltas (`moveBy`); the main
   process applies them natively and records the new position in the repository. Only the
   note's heading starts a drag, so selecting text or pressing a formatting control can
@@ -314,7 +344,7 @@ The renderer follows Electron's security recommendations:
     `resizeMove`, `resizeEnd`, `rename`, `setDisplayOnStartup`, `setContent`, `setInk`,
     `setInitials`, `setPaper`, `createNote`, `onState`
   - `libraryApi` (used by the dashboard): `list`, `create`, `open`, `close`, `remove`,
-    `onChanged`
+    `listDeleted`, `restoreDeleted`, `purgeDeleted`, `onChanged`
   - `devApi` (used only by the diagnostic development panel): `createNote`, `listNotes`,
     `openNote`, `closeNote`, `deleteNote`, `getPaths`, `getReports`, `flush`
 
@@ -336,12 +366,16 @@ hooks, or `alwaysOnTop`.
   not officially documented and can change between Windows builds.
 - **A note that is "on the desktop" is behind normal windows by design.** To interact with
   it you first show the desktop (e.g. `Win+D` or minimize windows).
-- **Display on Startup is stored per note but note windows are opened on demand** from the
-  Dashboard; automatic startup display on the desktop is not wired up yet.
+- **Display on Startup restores notes only once the application is running.** The notes marked
+  "Display on Startup" are put back on the desktop when the app starts — by hand, or from the
+  login item at Windows sign-in. The dashboard itself always opens; automatic note windows are
+  opened on demand rather than before the dashboard.
 - **The development panel remains available for diagnostics** (`MSN_DEV_PANEL=1` or a
   `--remote-debugging-port` launch), alongside the dashboard rather than replacing it.
 - **Resizing is clamped** to 180×140 … 900×700 CSS pixels (`NOTE_LIMITS`).
-- **`Backups/` is created but empty.** Backups, migration and repair are not implemented yet.
+- **Backups are bounded version history, not a full backup system.** Each note keeps its newest
+  five previous versions, and deleted notes are kept under `Backups/Deleted/`; migration and
+  repair are not implemented.
 - **The editor is deliberately a note editor, not a word processor.** Only bold, italic,
   underline, strikethrough, bullet and numbered lists, font and ink are offered; headings,
   links, code, block quotes, tables, images and horizontal rules are switched **off**.

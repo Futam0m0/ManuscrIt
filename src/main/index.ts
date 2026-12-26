@@ -21,13 +21,16 @@ import {
   getState,
   isResizeDirection,
   libraryNotes,
+  listDeletedNotes,
   listNotes,
   moveNoteBy,
   noteIdForWindow,
   noteMeta,
   onNotesChanged,
   openNote,
+  purgeDeletedNote,
   renameNote,
+  restoreDeletedNote,
   setDisplayOnStartup,
   setNoteContent,
   setNoteInitials,
@@ -44,7 +47,7 @@ import { reconcileStartupPreference } from './startup/preferences'
 import { createDeferredActivator } from './startup/secondInstance'
 import { createStartupSettings, type StartupSettings } from './startup/settings'
 import { createStartupRestorer, planStartup } from './startup/restore'
-import type { DeleteNoteResult, NotePaths, SetPaperResult } from '../shared/notes'
+import type { DeleteNoteResult, NotePaths, PurgeNoteResult, SetPaperResult } from '../shared/notes'
 import type { StartupSettingChange, StartupSettingState } from '../shared/startup'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
@@ -273,16 +276,17 @@ function registerLibraryIpc(): void {
     const note = noteMeta(id)
     if (!note) return { deleted: false, error: 'no such note' }
 
-    // Deletion is irreversible, so the user is asked with a real, modal Windows dialog
-    // rather than through a flag the caller could simply set. The default button is the
-    // safe one, so Enter keeps the note and the destructive button has to be chosen
-    // deliberately; Escape, the window close button and the "Keep note" button all cancel.
+    // Deleting is recoverable (Phase 10A), but it still removes the note from the library, so
+    // the user is asked with a real, modal Windows dialog rather than through a flag the caller
+    // could simply set. The default button is the safe one, so Enter keeps the note and the
+    // destructive button has to be chosen deliberately; Escape, the window close button and the
+    // "Keep note" button all cancel. The wording says where the note goes, so it is accurate.
     const options: MessageBoxOptions = {
       type: 'warning',
       noLink: true,
       title: DELETE_DIALOG_TITLE,
       message: `Delete "${note.title}"?`,
-      detail: 'The note and its file are permanently removed. This cannot be undone.',
+      detail: 'The note is moved to Deleted Notes, where you can restore it or remove it for good.',
       buttons: ['Delete note', 'Keep note'],
       defaultId: 1,
       cancelId: 1
@@ -311,11 +315,63 @@ function registerLibraryIpc(): void {
         void dialog.showMessageBox(parent, {
           type: 'error',
           title: 'Could not delete the note',
-          message: `The note file could not be removed.`,
+          message: 'The note could not be moved to Deleted Notes.',
           detail: `${message}\n\nThe note has been kept in the registry so nothing is lost.`
         })
       }
       return { deleted: false, error: message }
+    }
+  })
+
+  // Phase 10A: the Deleted Notes area. Listing names no note and reads the store directly;
+  // restore and permanent removal name a note by id and validate it, exactly like every other
+  // library channel. Permanent removal - unlike the recoverable `notes:delete` above - really
+  // destroys the file, so it is confirmed with its own native modal, never a caller flag.
+  ipcMain.handle('notes:list-deleted', () => listDeletedNotes())
+
+  ipcMain.handle('notes:restore-deleted', (_event, payload: unknown) => {
+    const id = noteIdFrom(payload)
+    // Null/handled by the caller: an unusable id cannot match any deleted note.
+    if (!id) return { restored: false, error: 'not a valid note id' }
+    return restoreDeletedNote(id)
+  })
+
+  ipcMain.handle('notes:purge-deleted', async (event, payload: unknown): Promise<PurgeNoteResult> => {
+    const id = noteIdFrom(payload)
+    if (!id) return { purged: false, error: 'not a valid note id' }
+
+    // Name the note in the prompt from the store's own list, so the wording is authoritative
+    // and the caller cannot put words in the dialog.
+    const item = (await listDeletedNotes()).find((candidate) => candidate.id === id)
+    if (!item) return { purged: false, error: 'no such deleted note' }
+
+    const options: MessageBoxOptions = {
+      type: 'warning',
+      noLink: true,
+      title: 'Delete permanently',
+      message: `Delete "${item.title}" permanently?`,
+      detail: 'The note and its file are removed for good. This cannot be undone.',
+      buttons: ['Delete permanently', 'Keep note'],
+      defaultId: 1,
+      cancelId: 1
+    }
+
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const { response } =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options)
+
+    if (response !== 0) return { purged: false, cancelled: true }
+
+    try {
+      await purgeDeletedNote(id)
+      console.log(`[medieval-sticky-notes] permanently removed deleted note ${id}`)
+      return { purged: true }
+    } catch (error) {
+      const message = report(error)
+      console.error(`[medieval-sticky-notes] could not permanently remove ${id}: ${message}`)
+      return { purged: false, error: message }
     }
   })
 }

@@ -9,7 +9,8 @@
  *
  *  - **Closing** a note only closes its window. Its file and its registry entry survive,
  *    so it can be reopened later.
- *  - **Deleting** a note removes its file and its registry entry for good.
+ *  - **Deleting** a note moves its file into the Deleted area and drops its registry entry,
+ *    so it leaves the library but can still be listed and restored (Phase 10A).
  *
  * No Win32 details live here - this module only speaks in CSS pixels and delegates the
  * desktop-layer work to `desktopIntegration.ts`. The renderer never talks to Win32 either;
@@ -31,9 +32,11 @@ import {
   NOTE_CASCADE_STEP,
   NOTE_LIMITS,
   RESIZE_DIRECTIONS,
+  type DeletedNote,
   type NoteState,
   type PersistedNote,
   type ResizeDirection,
+  type RestoreNoteResult,
   type SetPaperResult
 } from '../../shared/notes'
 import { docFromText, type NoteMeta, type TipTapDoc } from '../../shared/noteFile'
@@ -356,12 +359,41 @@ export function closeNote(noteId: string): void {
   entry.window.close()
 }
 
-/** Close the window (if open) and then remove the note's file and registry entry. */
+/**
+ * Close the window (if open) and move the note's file into the Deleted area.
+ *
+ * Deleting is recoverable from Phase 10A: the file is kept in `Backups/Deleted/` so it can be
+ * listed and restored, and the note is dropped from the registry so it leaves the library.
+ */
 export async function deleteNote(noteId: string): Promise<void> {
   const entry = windows.get(noteId)
   if (entry && !entry.window.isDestroyed()) entry.window.close()
   windows.delete(noteId)
   await requireRepository().remove(noteId)
+  notifyChanged()
+}
+
+/** Every note held in the Deleted area, newest deletion first. */
+export function listDeletedNotes(): Promise<DeletedNote[]> {
+  return requireRepository().listDeleted()
+}
+
+/**
+ * Restore a deleted note into the active library.
+ *
+ * The repository refuses an id that is already active, so a restore can never duplicate an id
+ * or overwrite a live note. On success the note is registered again and a change is announced
+ * so the dashboard and the library agree.
+ */
+export async function restoreDeletedNote(id: string): Promise<RestoreNoteResult> {
+  const result = await requireRepository().restoreDeleted(id)
+  if (result.restored) notifyChanged()
+  return result
+}
+
+/** Permanently remove a note from the Deleted area, then announce the change. */
+export async function purgeDeletedNote(id: string): Promise<void> {
+  await requireRepository().purgeDeleted(id)
   notifyChanged()
 }
 

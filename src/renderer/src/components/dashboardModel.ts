@@ -13,7 +13,7 @@
  */
 
 import type { LibraryNote } from '../../../shared/library'
-import type { DeleteNoteResult } from '../../../shared/notes'
+import type { DeleteNoteResult, PurgeNoteResult, RestoreNoteResult } from '../../../shared/notes'
 
 /**
  * How long typing settles before the library is searched.
@@ -77,4 +77,43 @@ export function deleteOutcome(result: DeleteNoteResult | null | undefined): Dele
   if (result?.deleted) return { kind: 'deleted' }
   if (result?.cancelled) return { kind: 'cancelled' }
   return { kind: 'failed', message: result?.error ?? 'the note could not be deleted' }
+}
+
+/** What a restore attempt actually did (Phase 10A). */
+export type RestoreOutcome =
+  /** The note is back in the library. */
+  | { kind: 'restored' }
+  /** The note is still in Deleted Notes and the user has to be told why. */
+  | { kind: 'failed'; message: string }
+
+/**
+ * Turn a `notes:restore-deleted` result into the one thing the dashboard should do about it.
+ *
+ * Restoring has no cancel step - it is confirmed by the click itself - so a non-restored result
+ * is always a failure with something to show, falling back to a plain description.
+ */
+export function restoreOutcome(result: RestoreNoteResult | null | undefined): RestoreOutcome {
+  if (result?.restored) return { kind: 'restored' }
+  return { kind: 'failed', message: result?.error ?? 'the note could not be restored' }
+}
+
+/** What a permanent-removal attempt actually did, once the native dialog has been answered. */
+export type PurgeOutcome =
+  /** The deleted note and its file are gone for good. */
+  | { kind: 'purged' }
+  /** The user chose to keep it; nothing changed and there is nothing to report. */
+  | { kind: 'cancelled' }
+  /** The item is still in Deleted Notes and the user has to be told why. */
+  | { kind: 'failed'; message: string }
+
+/**
+ * Turn a `notes:purge-deleted` result into the one thing the dashboard should do about it.
+ *
+ * Mirrors {@link deleteOutcome}: a cancelled confirmation is a decision rather than a failure,
+ * so it produces neither an error nor a success message.
+ */
+export function purgeOutcome(result: PurgeNoteResult | null | undefined): PurgeOutcome {
+  if (result?.purged) return { kind: 'purged' }
+  if (result?.cancelled) return { kind: 'cancelled' }
+  return { kind: 'failed', message: result?.error ?? 'the note could not be removed' }
 }

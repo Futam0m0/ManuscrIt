@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LibraryNote } from '../../../shared/library'
+import type { DeletedNote } from '../../../shared/notes'
 import type { StartupSettingState } from '../../../shared/startup'
+import DeletedNoteCard from './DeletedNoteCard'
 import EmptyState from './EmptyState'
 import NoteCard from './NoteCard'
 import SearchField from './SearchField'
-import { SEARCH_DEBOUNCE_MS, deleteOutcome, libraryView } from './dashboardModel'
+import {
+  SEARCH_DEBOUNCE_MS,
+  deleteOutcome,
+  libraryView,
+  purgeOutcome,
+  restoreOutcome
+} from './dashboardModel'
 
 /** A readable message from whatever an IPC call rejected with. */
 function describe(error: unknown): string {
@@ -52,6 +60,13 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ note: LibraryNote; message: string } | null>(null)
 
+  // The Deleted Notes area (Phase 10A). `null` means its first listing has not arrived yet;
+  // an empty array means the store answered and nothing has been deleted. A failure to read
+  // the area is reported on its own, so it never hides the library itself.
+  const [deleted, setDeleted] = useState<DeletedNote[] | null>(null)
+  const [deletedError, setDeletedError] = useState<string | null>(null)
+  const [deletedProblem, setDeletedProblem] = useState<string | null>(null)
+
   // The one application-wide setting (Phase 9B3): whether Windows launches the app at sign-in.
   // `null` means the state has not been read yet; `startupError` reports a failed read or a
   // change Windows refused. The value shown is always the *effective* login-item state the
@@ -94,16 +109,39 @@ export default function Dashboard() {
     return () => window.clearTimeout(timer)
   }, [folded, load])
 
-  // The two live updates: the main process's change notification, and regaining focus.
+  /**
+   * Re-read the Deleted Notes area.
+   *
+   * It is not searched, so it is a separate read from the library list - and it is kept apart
+   * so a damaged deleted file (which the store still lists) can never stop the library from
+   * appearing. On failure the area is reported on its own and the library is left untouched.
+   */
+  const loadDeleted = useCallback(async () => {
+    try {
+      const listing = await window.libraryApi.listDeleted()
+      setDeleted(Array.isArray(listing) ? listing : [])
+      setDeletedError(null)
+    } catch (failure) {
+      setDeletedError(describe(failure))
+    }
+  }, [])
+
+  // The two live updates: the main process's change notification, and regaining focus. Both
+  // refresh the library *and* the Deleted area, since either can change from one action.
   useEffect(() => {
-    const unsubscribe = window.libraryApi.onChanged(() => void load(currentQuery()))
-    const onFocus = () => void load(currentQuery())
-    window.addEventListener('focus', onFocus)
+    const refresh = () => {
+      void load(currentQuery())
+      void loadDeleted()
+    }
+    const unsubscribe = window.libraryApi.onChanged(refresh)
+    window.addEventListener('focus', refresh)
+    // The first listing of the Deleted area, read once at mount.
+    void loadDeleted()
     return () => {
       unsubscribe()
-      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('focus', refresh)
     }
-  }, [currentQuery, load])
+  }, [currentQuery, load, loadDeleted])
 
   /** Run an action, keeping the window usable and reporting a failure rather than hiding it. */
   const perform = useCallback(async (work: () => Promise<void>) => {
@@ -224,6 +262,43 @@ export default function Dashboard() {
       // there is nothing to report.
       if (outcome.kind === 'cancelled') return
       setProblem({ note, message: outcome.message })
+    })
+
+  /**
+   * Restore a deleted note into the library.
+   *
+   * There is no confirmation step - the click is the decision - so a refusal (for example an
+   * id that is already active) is reported plainly. The main process announces the change on
+   * success, but the two lists are re-read here too so the move is visible at once.
+   */
+  const restore = (item: DeletedNote) =>
+    perform(async () => {
+      setDeletedProblem(null)
+      const outcome = restoreOutcome(await window.libraryApi.restoreDeleted(item.id))
+      if (outcome.kind === 'restored') {
+        await load(currentQuery())
+        await loadDeleted()
+        return
+      }
+      setDeletedProblem(`\u201c${item.title}\u201d could not be restored: ${outcome.message}`)
+    })
+
+  /**
+   * Permanently remove a note from Deleted Notes.
+   *
+   * The main process asks the user with a native Windows confirmation, so a cancelled result
+   * is a decision rather than a failure and there is deliberately no second prompt here.
+   */
+  const purge = (item: DeletedNote) =>
+    perform(async () => {
+      setDeletedProblem(null)
+      const outcome = purgeOutcome(await window.libraryApi.purgeDeleted(item.id))
+      if (outcome.kind === 'purged') {
+        await loadDeleted()
+        return
+      }
+      if (outcome.kind === 'cancelled') return
+      setDeletedProblem(`\u201c${item.title}\u201d could not be removed: ${outcome.message}`)
     })
 
   const view = libraryView(notes, query)
@@ -347,6 +422,63 @@ export default function Dashboard() {
             </ul>
           ) : null}
         </main>
+
+        {/* The Deleted Notes area (Phase 10A). Deleting is recoverable, so the notes removed
+            from the library are kept here - separate from the library list itself - where they
+            can be restored or removed for good. A damaged file is still listed so it can be
+            cleared away, and it never stops the notes beside it from appearing. */}
+        <section className="dashboard__deleted" aria-labelledby="dashboard-deleted-heading">
+          <h2 id="dashboard-deleted-heading" className="dashboard__deleted-title">
+            Deleted notes
+          </h2>
+          <p className="dashboard__deleted-hint">
+            Notes you delete are kept here, so a mistake can be undone. Restore one to bring it
+            back into your library, or remove it for good when you are sure.
+          </p>
+
+          {deletedError ? (
+            <div className="dash-notice dash-notice--error" role="alert">
+              <p className="dash-notice__text">Deleted notes could not be read: {deletedError}</p>
+              <button
+                type="button"
+                className="dash-button"
+                disabled={busy}
+                onClick={() => void loadDeleted()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
+
+          {deletedProblem ? (
+            <div className="dash-notice dash-notice--error" role="alert">
+              <p className="dash-notice__text">{deletedProblem}</p>
+              <div className="dash-notice__actions">
+                <button type="button" className="dash-button" onClick={() => setDeletedProblem(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {deleted && deleted.length > 0 ? (
+            <ul className="dash-grid">
+              {deleted.map((item) => (
+                <DeletedNoteCard
+                  key={item.id}
+                  item={item}
+                  busy={busy}
+                  onRestore={restore}
+                  onPurge={purge}
+                />
+              ))}
+            </ul>
+          ) : deleted ? (
+            <p className="dashboard__status dashboard__status--muted">
+              Nothing has been deleted. Notes you delete will be kept here.
+            </p>
+          ) : null}
+        </section>
       </div>
     </div>
   )

@@ -5,10 +5,20 @@
  *
  * ```
  * Documents/Medieval Sticky Notes/
- *   Notes/<uuid>.note.json     one file per note
- *   Settings/preferences.json  application preferences
- *   Backups/                   reserved for later phases
+ *   Notes/<uuid>.note.json                     one file per note
+ *   Settings/preferences.json                  application preferences
+ *   Backups/Deleted/<uuid>.note.json           notes the user deleted (recoverable)
+ *   Backups/Versions/<uuid>/<stamp>.note.json  a note's previous contents, before a save
  * ```
+ *
+ * Two retention features live here (Phase 10A), and both keep the note's UUID and its whole
+ * JSON:
+ *
+ *  - **Deleting** a note moves its file into `Backups/Deleted/` instead of removing it, so a
+ *    deleted note can be listed and restored.
+ *  - **Saving** over an existing valid note first copies the previous contents into
+ *    `Backups/Versions/<uuid>/`, keeping at most {@link MAX_NOTE_BACKUPS} versions. A backup
+ *    is best-effort: it can never corrupt or prevent the primary atomic write.
  *
  * It intentionally imports nothing from Electron - the caller supplies the base
  * directory (`app.getPath('documents')` in the main process, a temp folder in tests) -
@@ -18,12 +28,24 @@
  * stays a leaf module that Node can load directly with its TypeScript type stripping.
  */
 
-import { mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import {
+  access,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+  utimes,
+  writeFile
+} from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { dirname, join, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { PersistedNote, TipTapDoc, TipTapNode, NoteStyle } from '../../shared/noteFile'
-import type { NoteReport } from '../../shared/notes'
+import type { DeletedNote, NoteReport, RestoreNoteResult } from '../../shared/notes'
 
 /** Folder created inside the user's Documents directory. */
 export const APP_FOLDER_NAME = 'Medieval Sticky Notes'
@@ -33,7 +55,19 @@ export const NOTE_FILE_SUFFIX = '.note.json'
 const NOTES_FOLDER = 'Notes'
 const SETTINGS_FOLDER = 'Settings'
 const BACKUPS_FOLDER = 'Backups'
+/** Deleted notes live here, inside the backups folder but kept separate from the versions. */
+const DELETED_FOLDER = 'Deleted'
+/** Per-note version history lives here, one sub-folder per note id. */
+const VERSIONS_FOLDER = 'Versions'
 const PREFERENCES_FILE = 'preferences.json'
+
+/**
+ * How many previous versions of a note are kept (Phase 10A).
+ *
+ * Five is enough to recover a mistake made a few saves ago without letting a long editing
+ * session fill the disk, so the oldest versions are pruned once a note exceeds this.
+ */
+const MAX_NOTE_BACKUPS = 5
 
 export type NoteStoreErrorCode =
   | 'invalid-json'
@@ -78,6 +112,10 @@ export interface NoteStorePaths {
   notes: string
   settings: string
   backups: string
+  /** `Backups/Deleted/` - notes the user deleted, awaiting restore or permanent removal. */
+  deleted: string
+  /** `Backups/Versions/` - one sub-folder per note id, holding its previous versions. */
+  versions: string
   preferences: string
 }
 
@@ -104,10 +142,25 @@ export interface NoteStore {
   loadAll(): Promise<NoteLoadResult>
   /** Parse and validate a single stored note. */
   load(id: string): Promise<PersistedNote | null>
-  /** Atomically write a note. */
+  /** Atomically write a note, first preserving the previous version (bounded history). */
   save(note: PersistedNote): Promise<void>
-  /** Permanently delete a note's file. Deleting a missing file is not an error. */
+  /**
+   * Move a note's file into `Backups/Deleted/` (recoverable deletion, Phase 10A).
+   *
+   * The file keeps its UUID and its whole JSON. Deleting a missing file is not an error.
+   */
   remove(id: string): Promise<void>
+  /**
+   * Every note held in the Deleted area, newest deletion first.
+   *
+   * A file that cannot be read as a note is still listed - so it can be seen and removed -
+   * but reported as not restorable, rather than hiding the notes around it.
+   */
+  listDeleted(): Promise<DeletedNote[]>
+  /** Move a deleted note back into the active library, refusing to overwrite an existing note. */
+  restoreDeleted(id: string): Promise<RestoreNoteResult>
+  /** Permanently remove a note from the Deleted area. Deleting a missing file is not an error. */
+  purgeDeleted(id: string): Promise<void>
 }
 
 /** Ids are file names, so only a conservative character set is allowed. */
@@ -260,6 +313,8 @@ export function createNoteStore(baseDir: string, options: NoteStoreOptions = {})
     notes: join(root, NOTES_FOLDER),
     settings: join(root, SETTINGS_FOLDER),
     backups: join(root, BACKUPS_FOLDER),
+    deleted: join(root, BACKUPS_FOLDER, DELETED_FOLDER),
+    versions: join(root, BACKUPS_FOLDER, VERSIONS_FOLDER),
     preferences: join(root, SETTINGS_FOLDER, PREFERENCES_FILE)
   }
 
@@ -293,6 +348,8 @@ export function createNoteStore(baseDir: string, options: NoteStoreOptions = {})
     await mkdir(paths.notes, { recursive: true })
     await mkdir(paths.settings, { recursive: true })
     await mkdir(paths.backups, { recursive: true })
+    await mkdir(paths.deleted, { recursive: true })
+    await mkdir(paths.versions, { recursive: true })
     await removeStaleTempFiles()
     try {
       // "wx" fails when the file already exists, so this never clobbers user settings.
@@ -401,6 +458,209 @@ export function createNoteStore(baseDir: string, options: NoteStoreOptions = {})
     return { notes, errors }
   }
 
+  /** Absolute path of a note's file inside `Backups/Deleted/`. Refuses unsafe ids. */
+  function deletedPath(id: string): string {
+    assertSafeId(id)
+    const path = join(paths.deleted, `${id}${NOTE_FILE_SUFFIX}`)
+    if (!path.startsWith(paths.deleted + sep)) {
+      throw new NoteStorageError('unsafe-id', id, 'resolved deleted-note path escaped the Deleted folder')
+    }
+    return path
+  }
+
+  /** A filesystem-safe, sortable stamp for a backup file name (`:` and `.` are not allowed). */
+  function backupStamp(): string {
+    return new Date().toISOString().replace(/[:.]/g, '-')
+  }
+
+  /** Keep only the newest {@link MAX_NOTE_BACKUPS} versions in a note's version folder. */
+  async function pruneVersions(directory: string): Promise<void> {
+    const names = (await readdir(directory)).filter((name) => name.endsWith(NOTE_FILE_SUFFIX)).sort()
+    const excess = names.slice(0, Math.max(0, names.length - MAX_NOTE_BACKUPS))
+    await Promise.all(excess.map((name) => rm(join(directory, name), { force: true })))
+  }
+
+  /**
+   * Preserve a note's previous contents before it is replaced (Phase 10A).
+   *
+   * Only an existing file that really is a valid note is worth keeping, and an identical write
+   * (the autosave queue can redeliver one) adds nothing to the history, so neither produces a
+   * backup. The whole routine is best-effort: it swallows every failure, so a backup can never
+   * corrupt or prevent the primary atomic save that follows it.
+   */
+  async function preservePreviousVersion(file: string, id: string, nextData: string): Promise<void> {
+    try {
+      let previous: string
+      try {
+        previous = await readFile(file, 'utf8')
+      } catch {
+        return // there is no existing file yet - nothing to preserve
+      }
+      if (previous === nextData) return // a redundant write, not a new version
+
+      let valid = false
+      try {
+        const parsed = parseStoredNote(JSON.parse(previous))
+        valid = parsed !== null && parsed.id === id
+      } catch {
+        valid = false
+      }
+      if (!valid) return // an unreadable file is not a version of this note
+
+      const directory = join(paths.versions, id)
+      await mkdir(directory, { recursive: true })
+      await writeFileAtomic(join(directory, `${backupStamp()}${NOTE_FILE_SUFFIX}`), previous)
+      await pruneVersions(directory)
+    } catch {
+      /* a backup is best-effort: never let it reach - or damage - the primary save */
+    }
+  }
+
+  /** Move a note's file into `Backups/Deleted/`, preserving its UUID and its whole JSON. */
+  async function moveToDeleted(id: string): Promise<void> {
+    const source = notePath(id)
+    const destination = deletedPath(id)
+    try {
+      await rename(source, destination)
+    } catch (error) {
+      if (isMissingFile(error)) return // deleting a missing note is not an error
+      throw new NoteStorageError(
+        'delete-failed',
+        source,
+        `could not move the note to Deleted: ${describe(error)}`,
+        { cause: error }
+      )
+    }
+    // Stamp the file with the deletion time so the Deleted area can show when it happened.
+    try {
+      const now = new Date()
+      await utimes(destination, now, now)
+    } catch {
+      /* best effort: the note is already safe in Deleted */
+    }
+  }
+
+  /** List every note in the Deleted area, newest deletion first. Corrupt files are still listed. */
+  async function listDeleted(): Promise<DeletedNote[]> {
+    await ensureLayout()
+
+    let names: string[]
+    try {
+      names = await readdir(paths.deleted)
+    } catch {
+      return []
+    }
+
+    const items: DeletedNote[] = []
+
+    for (const name of names) {
+      if (!name.endsWith(NOTE_FILE_SUFFIX)) continue
+      const file = join(paths.deleted, name)
+      const stem = name.slice(0, -NOTE_FILE_SUFFIX.length)
+
+      // A deletion time is cosmetic; an unreadable one must never hide the item.
+      let deletedAt = new Date(0).toISOString()
+      try {
+        deletedAt = (await stat(file)).mtime.toISOString()
+      } catch {
+        /* keep the fallback */
+      }
+
+      let note: PersistedNote | null = null
+      let error: string | undefined
+      try {
+        const parsed = parseStoredNote(JSON.parse(await readFile(file, 'utf8')))
+        if (parsed && parsed.id === stem) {
+          note = parsed
+        } else if (parsed) {
+          error = `its id "${parsed.id}" does not match the file name`
+        } else {
+          error = 'not a readable note'
+        }
+      } catch (problem) {
+        error = `not a readable note: ${describe(problem)}`
+      }
+
+      const item: DeletedNote = {
+        id: stem,
+        title: note ? note.title : stem,
+        deletedAt,
+        restorable: note !== null
+      }
+      if (error !== undefined) item.error = error
+      items.push(item)
+    }
+
+    return items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || a.id.localeCompare(b.id))
+  }
+
+  /**
+   * Move a deleted note back into the active library.
+   *
+   * Refuses to overwrite a note that is already active, and refuses a file that cannot be read
+   * as a note, so a restore can neither duplicate an id nor destroy a live note.
+   */
+  async function restoreDeleted(id: string): Promise<RestoreNoteResult> {
+    await ensureLayout()
+
+    let destination: string
+    try {
+      destination = notePath(id)
+    } catch (problem) {
+      return { restored: false, error: describe(problem) }
+    }
+
+    const source = deletedPath(id)
+
+    let raw: string
+    try {
+      raw = await readFile(source, 'utf8')
+    } catch {
+      return { restored: false, error: 'there is no deleted note with that id' }
+    }
+
+    let note: PersistedNote | null = null
+    try {
+      note = parseStoredNote(JSON.parse(raw))
+    } catch {
+      note = null
+    }
+    if (!note || note.id !== id) {
+      return { restored: false, error: 'the stored file is not a readable note and cannot be restored' }
+    }
+
+    // An id must never be duplicated: refuse rather than overwrite a note that is already there.
+    try {
+      await access(destination)
+      return { restored: false, error: 'a note with that id is already in the library' }
+    } catch {
+      /* the destination is free - good */
+    }
+
+    try {
+      await rename(source, destination)
+    } catch (problem) {
+      return { restored: false, error: `could not restore the note: ${describe(problem)}` }
+    }
+
+    return { restored: true }
+  }
+
+  /** Permanently remove a note from the Deleted area. */
+  async function purgeDeleted(id: string): Promise<void> {
+    const file = deletedPath(id)
+    try {
+      await rm(file, { force: true })
+    } catch (problem) {
+      throw new NoteStorageError(
+        'delete-failed',
+        file,
+        `could not permanently delete the note: ${describe(problem)}`,
+        { cause: problem }
+      )
+    }
+  }
+
   return {
     paths,
     ensureLayout,
@@ -435,9 +695,13 @@ export function createNoteStore(baseDir: string, options: NoteStoreOptions = {})
     },
     save: async (note: PersistedNote) => {
       const file = notePath(note.id)
+      const data = `${JSON.stringify(note, null, 2)}\n`
       try {
         await ensureLayout()
-        await writeFileAtomic(file, `${JSON.stringify(note, null, 2)}\n`)
+        // Preserve the previous contents first. This never throws (it swallows every failure),
+        // so it can neither corrupt nor prevent the atomic write that follows it.
+        await preservePreviousVersion(file, note.id, data)
+        await writeFileAtomic(file, data)
       } catch (error) {
         if (error instanceof NoteStorageError) throw error
         throw new NoteStorageError(
@@ -448,19 +712,10 @@ export function createNoteStore(baseDir: string, options: NoteStoreOptions = {})
         )
       }
     },
-    remove: async (id: string) => {
-      const file = notePath(id)
-      try {
-        await rm(file, { force: true })
-      } catch (error) {
-        throw new NoteStorageError(
-          'delete-failed',
-          file,
-          `could not delete the note file: ${describe(error)}`,
-          { cause: error }
-        )
-      }
-    },
+    remove: moveToDeleted,
+    listDeleted,
+    restoreDeleted,
+    purgeDeleted,
     readPreferences: async () => {
       await ensureLayout()
       try {

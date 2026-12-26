@@ -444,3 +444,43 @@
 .dash-empty .dash-button--primary {
   margin-top: 8px;
 }
+
+/* --- Deleted Notes (Phase 10A) --------------------------------------------- */
+/* Deleting a note is recoverable, so the removed notes are kept in their own area below the
+   library rather than in it. It reuses the library's grid and cards; the only differences are
+   the rule that separates it from the library above, and a greyer card so a deleted note reads
+   as set aside rather than in use. */
+
+.dashboard__deleted {
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(122, 86, 45, 0.4);
+}
+
+.dashboard__deleted-title {
+  margin: 0;
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, serif;
+  font-variant: small-caps;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  font-size: 22px;
+  color: #43301a;
+}
+
+.dashboard__deleted-hint {
+  margin: 3px 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(67, 48, 26, 0.8);
+}
+
+.dash-card--deleted {
+  border-left-color: rgba(122, 86, 45, 0.4);
+  background: linear-gradient(150deg, #efe8d4 0%, #e7ddc4 55%, #ded3b8 100%);
+}
+
+.dash-card__state--deleted {
+  border-color: rgba(140, 47, 28, 0.4);
+  background: rgba(255, 240, 236, 0.7);
+  color: #8c2f1c;
+}

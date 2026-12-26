@@ -1,10 +1,13 @@
 import type {
   DeleteNoteResult,
+  DeletedNote,
   NoteMeta,
   NotePaths,
   NoteReports,
   NoteState,
+  PurgeNoteResult,
   ResizeDirection,
+  RestoreNoteResult,
   SetPaperResult
 } from '../../../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
@@ -54,12 +57,14 @@ export interface DevApi {
 }
 
 /**
- * Shape of the `libraryApi` bridge, used by the dashboard (Phase 6B2).
+ * Shape of the `libraryApi` bridge, used by the dashboard (Phase 6B2, extended Phase 10A).
  *
  * It names notes by id - the library includes notes that have no window - so every id is
  * validated in the main process before it reaches the note manager, and only `LibraryNote`
  * summaries are ever returned. Deletion takes no confirmation flag: the main process asks
- * the user itself, so `remove` resolves to which of the three things happened.
+ * the user itself, so `remove` resolves to which of the three things happened. Deleting is
+ * recoverable: `listDeleted` / `restoreDeleted` / `purgeDeleted` manage the Deleted area, and
+ * permanent removal is confirmed in the main process too.
  */
 export interface LibraryApi {
   list: (query: string) => Promise<LibraryNote[]>
@@ -67,6 +72,12 @@ export interface LibraryApi {
   open: (id: string) => Promise<NoteMeta | null>
   close: (id: string) => Promise<boolean>
   remove: (id: string) => Promise<DeleteNoteResult>
+  /** Every note held in the Deleted area, newest deletion first. */
+  listDeleted: () => Promise<DeletedNote[]>
+  /** Restore a deleted note into the active library. */
+  restoreDeleted: (id: string) => Promise<RestoreNoteResult>
+  /** Permanently remove a note from the Deleted area (confirmed in the main process). */
+  purgeDeleted: (id: string) => Promise<PurgeNoteResult>
   /** Subscribe to library changes; the returned function unsubscribes. */
   onChanged: (listener: () => void) => () => void
 }

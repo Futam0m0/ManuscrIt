@@ -1,11 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   DeleteNoteResult,
+  DeletedNote,
   NoteMeta,
   NotePaths,
   NoteReports,
   NoteState,
+  PurgeNoteResult,
   ResizeDirection,
+  RestoreNoteResult,
   SetPaperResult
 } from '../shared/notes'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
@@ -143,9 +146,21 @@ const libraryApi = {
   close: (id: string): Promise<boolean> => ipcRenderer.invoke('notes:close', { id }),
   /**
    * Delete a note. The user is asked with a native confirmation dialog first, so there is no
-   * flag to pass: `cancelled` reports a declined prompt, `error` a failed deletion.
+   * flag to pass: `cancelled` reports a declined prompt, `error` a failed deletion. From
+   * Phase 10A this is *recoverable*: the note moves to the Deleted area.
    */
   remove: (id: string): Promise<DeleteNoteResult> => ipcRenderer.invoke('notes:delete', { id }),
+  /** Every note held in the Deleted area, newest deletion first. */
+  listDeleted: (): Promise<DeletedNote[]> => ipcRenderer.invoke('notes:list-deleted'),
+  /** Restore a deleted note into the active library. Refuses an id that is already active. */
+  restoreDeleted: (id: string): Promise<RestoreNoteResult> =>
+    ipcRenderer.invoke('notes:restore-deleted', { id }),
+  /**
+   * Permanently remove a note from the Deleted area. The user is asked with a native
+   * confirmation dialog first, so `cancelled` reports a declined prompt and `error` a failure.
+   */
+  purgeDeleted: (id: string): Promise<PurgeNoteResult> =>
+    ipcRenderer.invoke('notes:purge-deleted', { id }),
   /** Subscribe to library changes. Returns the function that unsubscribes. */
   onChanged: (listener: () => void): (() => void) => {
     const wrapped = (): void => listener()

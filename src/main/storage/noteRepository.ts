@@ -29,6 +29,7 @@ import {
   type TipTapDoc
 } from '../../shared/noteFile'
 import { NoteStorageError, type NoteStore, type NoteStoreError } from './noteStore'
+import type { DeletedNote, RestoreNoteResult } from '../../shared/notes'
 import { createWriteQueue, type WriteQueue } from './writeQueue'
 
 /** Keep the diagnostics lists bounded: they are shown to a human, not aggregated. */
@@ -81,8 +82,14 @@ export interface NoteRepository {
   persist(id: string): Promise<void>
   /** Write every pending change; used when the application is quitting. */
   flush(): Promise<void>
-  /** Delete a note's file and drop it from the registry. */
+  /** Move a note into the Deleted area (recoverable) and drop it from the registry. */
   remove(id: string): Promise<void>
+  /** Every note held in the Deleted area, newest deletion first. */
+  listDeleted(): Promise<DeletedNote[]>
+  /** Move a deleted note back into the active library, and register it again. */
+  restoreDeleted(id: string): Promise<RestoreNoteResult>
+  /** Permanently remove a note from the Deleted area. */
+  purgeDeleted(id: string): Promise<void>
 }
 
 export function createNoteRepository(
@@ -160,7 +167,7 @@ export function createNoteRepository(
 
   async function remove(id: string): Promise<void> {
     // Stop a debounced write, then let any write already in flight finish, so it cannot
-    // re-create the file after we delete it.
+    // re-create the file after we move it out of the library.
     queue.cancel(id)
     await queue.settled(id)
 
@@ -183,10 +190,51 @@ export function createNoteRepository(
       report(saveErrors, {
         code: storage?.code ?? 'delete-failed',
         file: storage?.file ?? id,
-        message: `could not delete note "${id}": ${describe(error)}`
+        message: `could not move note "${id}" to Deleted: ${describe(error)}`
       })
       throw error
     }
+  }
+
+  /** Every note in the Deleted area, read straight from the store (it holds no live state). */
+  async function listDeleted(): Promise<DeletedNote[]> {
+    return store.listDeleted()
+  }
+
+  /**
+   * Restore a deleted note and put it back in the registry.
+   *
+   * Two guards keep an id unique: an id that is already active in memory is refused before the
+   * disk is touched, and the store itself refuses to overwrite a file that already exists in the
+   * notes folder. Only once the file is back in place is the note loaded and registered, so the
+   * dashboard and the desktop can see it immediately.
+   */
+  async function restoreDeleted(id: string): Promise<RestoreNoteResult> {
+    if (notes.has(id)) {
+      return { restored: false, error: 'a note with that id is already in the library' }
+    }
+
+    const result = await store.restoreDeleted(id)
+    if (!result.restored) return result
+
+    try {
+      const note = await store.load(id)
+      if (note) notes.set(id, note)
+    } catch (error) {
+      report(saveErrors, {
+        code: 'read-failed',
+        file: id,
+        message: `restored note "${id}" but could not load it into memory: ${describe(error)}`
+      })
+    }
+    // No write is scheduled: the file was just moved back unchanged, so memory and disk
+    // already agree and a save would only rewrite identical bytes.
+    return { restored: true }
+  }
+
+  /** Permanently remove a note from the Deleted area. */
+  async function purgeDeleted(id: string): Promise<void> {
+    await store.purgeDeleted(id)
   }
 
   return {
@@ -201,6 +249,9 @@ export function createNoteRepository(
     touch: (id) => update(id, {}),
     persist: (id) => queue.writeNow(id),
     flush: () => queue.flushAll(),
-    remove
+    remove,
+    listDeleted,
+    restoreDeleted,
+    purgeDeleted
   }
 }

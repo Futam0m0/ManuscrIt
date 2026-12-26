@@ -122,7 +122,10 @@ async function connectDashboard(app, timeoutMs = 30000) {
 /** A snapshot of everything the dashboard is currently drawing. */
 function readDashboard(cdp) {
   return cdp.evaluate(`(() => {
-    const cards = [...document.querySelectorAll('.dash-card')].map((card) => {
+    // Scoped to the library region on purpose: the Deleted Notes area (Phase 10A) draws its own
+    // cards with their own status message, and must not be mistaken for a library card or for
+    // the library's "no results" message.
+    const cards = [...document.querySelectorAll('.dashboard__library .dash-card')].map((card) => {
       const excerptEl = card.querySelector('.dash-card__excerpt')
       return {
         title: card.querySelector('.dash-card__title')?.textContent ?? null,
@@ -135,7 +138,7 @@ function readDashboard(cdp) {
       mounted: !!document.querySelector('.dashboard'),
       title: document.querySelector('.dashboard__title')?.textContent ?? null,
       cards,
-      noResults: document.querySelector('.dashboard__status--muted')?.textContent ?? null,
+      noResults: document.querySelector('.dashboard__library .dashboard__status--muted')?.textContent ?? null,
       notice: document.querySelector('.dash-notice--error .dash-notice__text')?.textContent ?? null,
       busy: document.querySelector('.dashboard__toolbar .dash-button--primary')?.disabled ?? false
     }
@@ -423,7 +426,7 @@ async function main() {
     const apiKeys = await dash.evaluate('Object.keys(window.libraryApi).sort().join(",")')
     check(
       'the dashboard exposes only the read-only library surface',
-      apiKeys === 'close,create,list,onChanged,open,remove',
+      apiKeys === 'close,create,list,listDeleted,onChanged,open,purgeDeleted,remove,restoreDeleted',
       apiKeys
     )
     const initialList = await dash.evaluate('window.libraryApi.list("")')
@@ -685,13 +688,37 @@ async function main() {
     const confirmed = await app.evalPanel(`window.devApi.deleteNote(${q(note3)}, true)`)
     await sleep(700)
     const domAfterDelete = await readDashboard(dash)
+    const listedAfterDelete = await dash.evaluate('window.libraryApi.listDeleted()')
+    const deletedFile = join(paths.deleted, `${note3}${NOTE_SUFFIX}`)
+    const detail = {
+      confirmed: confirmed?.deleted === true,
+      goneFromNotes: !(await exists(noteFile(note3))),
+      presentInDeleted: await exists(deletedFile),
+      absentFromLibraryList: (await dash.evaluate(`window.libraryApi.list(${q(deleteTitle)})`)).length === 0,
+      absentFromDashboard: !domAfterDelete.cards.some((c) => c.title === deleteTitle),
+      shownInDeletedList: listedAfterDelete.some((item) => item.id === note3)
+    }
     check(
-      'a confirmed deletion removes the note, its file and its dashboard entry',
-      confirmed?.deleted === true &&
-        !(await exists(noteFile(note3))) &&
-        (await dash.evaluate(`window.libraryApi.list(${q(deleteTitle)})`)).length === 0 &&
-        !domAfterDelete.cards.some((c) => c.title === deleteTitle),
-      JSON.stringify(confirmed)
+      'a confirmed deletion moves the note out of the library and into Deleted Notes',
+      Object.values(detail).every(Boolean),
+      JSON.stringify(detail)
+    )
+
+    // Restoring needs no native dialog, so the real dashboard bridge can drive it directly.
+    // The moved file must come back to the notes folder and leave Deleted Notes behind.
+    const restored = await dash.evaluate(`window.libraryApi.restoreDeleted(${q(note3)})`)
+    await sleep(700)
+    const domAfterRestore = await readDashboard(dash)
+    const listedAfterRestore = await dash.evaluate('window.libraryApi.listDeleted()')
+    check(
+      'a restored note returns to the library and leaves Deleted Notes',
+      restored?.restored === true &&
+        (await exists(noteFile(note3))) &&
+        !(await exists(deletedFile)) &&
+        (await dash.evaluate(`window.libraryApi.list(${q(deleteTitle)})`)).length === 1 &&
+        domAfterRestore.cards.some((c) => c.title === deleteTitle) &&
+        !listedAfterRestore.some((item) => item.id === note3),
+      JSON.stringify(restored)
     )
 
     /* ------------------------------------------------------------------ Section 8 */

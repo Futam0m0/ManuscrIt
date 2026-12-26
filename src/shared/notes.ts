@@ -75,6 +75,48 @@ export interface DeleteNoteResult {
 }
 
 /**
+ * One note held in the Deleted Notes area (Phase 10A).
+ *
+ * Deleting a note is recoverable: its file is moved into `Backups/Deleted/` rather than being
+ * removed, so the note keeps its id and its whole JSON. This is the summary of one such file,
+ * as the dashboard lists it. A file that cannot be read as a note still appears - so it can be
+ * seen and removed permanently - but is reported as not restorable instead of being hidden or
+ * dropping the notes around it.
+ */
+export interface DeletedNote {
+  id: string
+  /** The note's title, or its file name when the stored file could not be read. */
+  title: string
+  /** ISO timestamp of when the note was moved to Deleted. */
+  deletedAt: string
+  /** False when the stored file is not a readable note; such an item can only be removed. */
+  restorable: boolean
+  /** Present when the stored file could not be read as a note. */
+  error?: string
+}
+
+/** Result of restoring a deleted note into the active library. */
+export interface RestoreNoteResult {
+  restored: boolean
+  /** Present when the restore failed or was refused (for example, a duplicate id). */
+  error?: string
+}
+
+/**
+ * Result of permanently removing a note from the Deleted area (Phase 10A).
+ *
+ * Mirrors {@link DeleteNoteResult}: cancelling the native confirmation is a decision, not a
+ * failure, so it is reported separately from `error`.
+ */
+export interface PurgeNoteResult {
+  purged: boolean
+  /** Present when the removal failed, or when the request was rejected. */
+  error?: string
+  /** True when the user was asked and chose to keep the note. */
+  cancelled?: boolean
+}
+
+/**
  * Result of changing a note's paper material (Phase 7D3).
  *
  * Only the accepted *material* is ever handed back - never the note, its document or its file -
@@ -102,6 +144,10 @@ export interface NotePaths {
   notes: string
   settings: string
   backups: string
+  /** `Backups/Deleted/` - notes the user deleted, awaiting restore or permanent removal. */
+  deleted: string
+  /** `Backups/Versions/` - one sub-folder per note id, holding its previous versions. */
+  versions: string
   preferences: string
 }
 

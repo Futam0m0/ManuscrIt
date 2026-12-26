@@ -1,5 +1,5 @@
 /**
- * Dashboard-logic tests: the three decisions the library window makes.
+ * Dashboard-logic tests: the decisions the library window makes.
  *
  * These are not tests of a mock. `dashboardModel.ts` is the module `Dashboard.tsx` actually
  * calls, and it is import-free at runtime (its two imports are type-only and erased), so
@@ -11,7 +11,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { SEARCH_DEBOUNCE_MS, deleteOutcome, libraryView } from './dashboardModel.ts'
+import {
+  SEARCH_DEBOUNCE_MS,
+  deleteOutcome,
+  libraryView,
+  purgeOutcome,
+  restoreOutcome
+} from './dashboardModel.ts'
 
 /** A `LibraryNote` as the main process sends it. */
 function note(id, updatedAt = '2026-01-01T00:00:00.000Z') {
@@ -91,6 +97,55 @@ test('a failed deletion carries the reason, with a fallback when there is none',
   })
 })
 
+test('a restore is reported only when the note actually came back', () => {
+  assert.deepEqual(restoreOutcome({ restored: true }), { kind: 'restored' })
+  // `restored` wins even if an error string came along with it.
+  assert.deepEqual(restoreOutcome({ restored: true, error: 'noise' }), { kind: 'restored' })
+})
+
+test('a refused restore carries the reason, with a fallback when there is none', () => {
+  // The duplicate-id refusal is the case the user most needs to see explained.
+  assert.deepEqual(
+    restoreOutcome({ restored: false, error: 'a note with that id is already in the library' }),
+    { kind: 'failed', message: 'a note with that id is already in the library' }
+  )
+  assert.deepEqual(restoreOutcome({ restored: false }), {
+    kind: 'failed',
+    message: 'the note could not be restored'
+  })
+  assert.deepEqual(restoreOutcome(undefined), {
+    kind: 'failed',
+    message: 'the note could not be restored'
+  })
+})
+
+test('a permanent removal is reported only when it really happened', () => {
+  assert.deepEqual(purgeOutcome({ purged: true }), { kind: 'purged' })
+  assert.deepEqual(purgeOutcome({ purged: true, error: 'noise' }), { kind: 'purged' })
+})
+
+test('cancelling a permanent removal is a decision, not a failure', () => {
+  assert.deepEqual(purgeOutcome({ purged: false, cancelled: true }), { kind: 'cancelled' })
+  assert.deepEqual(purgeOutcome({ purged: false, cancelled: true, error: 'noise' }), {
+    kind: 'cancelled'
+  })
+})
+
+test('a failed permanent removal carries the reason, with a fallback', () => {
+  assert.deepEqual(purgeOutcome({ purged: false, error: 'the file is locked' }), {
+    kind: 'failed',
+    message: 'the file is locked'
+  })
+  assert.deepEqual(purgeOutcome({ purged: false }), {
+    kind: 'failed',
+    message: 'the note could not be removed'
+  })
+  assert.deepEqual(purgeOutcome(undefined), {
+    kind: 'failed',
+    message: 'the note could not be removed'
+  })
+})
+
 test('the search settles before it asks the main process', () => {
   assert.equal(typeof SEARCH_DEBOUNCE_MS, 'number')
   // A debounce of zero would be a request per keystroke, which Phase 6B3 forbids.
@@ -104,6 +159,8 @@ test('the dashboard stylesheet ships with the bundle it styles', async () => {
   assert.match(css, /\.dash-card\s*\{/)
   assert.match(css, /\.dash-empty\s*\{/)
   assert.match(css, /\.dash-search__input/)
+  // The Deleted Notes area (Phase 10A) is styled by the same bundled stylesheet.
+  assert.match(css, /\.dashboard__deleted\s*\{/)
   // Scoped to the dashboard: it must not restyle the note window or the development panel.
   assert.doesNotMatch(css, /\.dev__/)
   assert.doesNotMatch(css, /\.note__/)

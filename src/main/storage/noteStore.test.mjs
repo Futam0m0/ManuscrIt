@@ -36,6 +36,18 @@ function noteFile(store, id) {
   return join(store.paths.notes, `${id}${NOTE_FILE_SUFFIX}`)
 }
 
+/** The file name of a note's copy inside `Backups/Deleted/`. */
+function deletedFile(store, id) {
+  return join(store.paths.deleted, `${id}${NOTE_FILE_SUFFIX}`)
+}
+
+/** The version-history file names kept for a note, sorted (empty when it has none yet). */
+function versionFiles(store, id) {
+  return readdir(join(store.paths.versions, id))
+    .then((names) => names.sort())
+    .catch(() => [])
+}
+
 // --- layout -----------------------------------------------------------------
 
 test('the folder structure is created under the given base directory', async (t) => {
@@ -48,9 +60,12 @@ test('the folder structure is created under the given base directory', async (t)
   assert.equal(store.paths.notes, join(root, 'Notes'))
   assert.equal(store.paths.settings, join(root, 'Settings'))
   assert.equal(store.paths.backups, join(root, 'Backups'))
+  assert.equal(store.paths.deleted, join(root, 'Backups', 'Deleted'))
+  assert.equal(store.paths.versions, join(root, 'Backups', 'Versions'))
   assert.equal(store.paths.preferences, join(root, 'Settings', 'preferences.json'))
 
   assert.deepEqual((await readdir(root)).sort(), ['Backups', 'Notes', 'Settings'])
+  assert.deepEqual((await readdir(store.paths.backups)).sort(), ['Deleted', 'Versions'])
   assert.ok((await readFile(store.paths.preferences, 'utf8')).length > 0)
 })
 
@@ -214,7 +229,7 @@ test('load(id) returns the note, or null for missing and corrupt files', async (
   assert.equal(await store.load('note-1'), null)
 })
 
-test('deleting a note removes only its own file', async (t) => {
+test('deleting a note moves only its own file into Deleted', async (t) => {
   const base = await scratch(t)
   const store = createNoteStore(base)
   await store.ensureLayout()
@@ -231,12 +246,200 @@ test('deleting a note removes only its own file', async (t) => {
     `note-a${NOTE_FILE_SUFFIX}`,
     `note-c${NOTE_FILE_SUFFIX}`
   ])
+  // Deletion is recoverable: the file is moved, not removed.
+  assert.deepEqual(await readdir(store.paths.deleted), [`note-b${NOTE_FILE_SUFFIX}`])
 })
 
 test('deleting a missing note is not an error', async (t) => {
   const base = await scratch(t)
   const store = createNoteStore(base)
   await store.remove('note-nothing')
+})
+
+// --- recoverable deletion: Deleted Notes + restore (Phase 10A) ---------------
+
+test('a deleted note keeps its id and whole JSON, and can be restored', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  const note = createNoteRecord({
+    id: 'note-recover',
+    title: 'Recover me',
+    content: docFromText('The cartographer left at dawn.'),
+    x: 40,
+    y: 60,
+    now: '2026-01-01T00:00:00.000Z'
+  })
+  await store.save(note)
+  await store.remove('note-recover')
+
+  // Gone from the library, present and whole (same UUID, same JSON) in Deleted.
+  assert.deepEqual(await store.listNoteIds(), [])
+  assert.deepEqual(JSON.parse(await readFile(deletedFile(store, 'note-recover'), 'utf8')), note)
+
+  const listing = await store.listDeleted()
+  assert.equal(listing.length, 1)
+  assert.equal(listing[0].id, 'note-recover')
+  assert.equal(listing[0].title, 'Recover me')
+  assert.equal(listing[0].restorable, true)
+  assert.equal(listing[0].error, undefined)
+  assert.ok(!Number.isNaN(Date.parse(listing[0].deletedAt)), 'deletedAt is an ISO timestamp')
+
+  const restored = await store.restoreDeleted('note-recover')
+  assert.deepEqual(restored, { restored: true })
+  assert.deepEqual(await store.listNoteIds(), ['note-recover'])
+  assert.deepEqual(await store.load('note-recover'), note)
+  assert.deepEqual(await store.listDeleted(), [])
+  assert.deepEqual(await readdir(store.paths.deleted), [])
+})
+
+test('restoring refuses to overwrite a note that is already in the library', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  await store.save(createNoteRecord({ id: 'note-clash', title: 'Original' }))
+  await store.remove('note-clash')
+
+  // A different note now holds the id - exactly the collision a restore must refuse.
+  const replacement = createNoteRecord({ id: 'note-clash', title: 'Replacement' })
+  await store.save(replacement)
+
+  const restored = await store.restoreDeleted('note-clash')
+  assert.equal(restored.restored, false)
+  assert.match(restored.error ?? '', /already in the library/)
+
+  // The live note is untouched and the deleted copy is still safe in Deleted.
+  assert.deepEqual(await store.load('note-clash'), replacement)
+  assert.deepEqual(
+    (await store.listDeleted()).map((item) => item.id),
+    ['note-clash']
+  )
+})
+
+test('a trashed note can be removed for good, and removing a missing one is not an error', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  await store.save(createNoteRecord({ id: 'note-purge' }))
+  await store.remove('note-purge')
+  assert.deepEqual(
+    (await store.listDeleted()).map((item) => item.id),
+    ['note-purge']
+  )
+
+  await store.purgeDeleted('note-purge')
+  assert.deepEqual(await store.listDeleted(), [])
+  assert.deepEqual(await readdir(store.paths.deleted), [])
+  assert.deepEqual(await store.listNoteIds(), [])
+
+  // The file is already gone, so this is a no-op rather than a failure.
+  await store.purgeDeleted('note-purge')
+})
+
+test('a corrupt deleted note is listed but cannot hide or block the readable ones', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  await store.save(createNoteRecord({ id: 'note-fine', title: 'Fine' }))
+  await store.remove('note-fine')
+
+  // 1. A deleted file that is not valid JSON at all.
+  await writeFile(deletedFile(store, 'note-broken'), '{not json', 'utf8')
+  // 2. A deleted file that is valid JSON but not a note.
+  await writeFile(deletedFile(store, 'note-wrong'), '{"hello":"world"}', 'utf8')
+  // 3. A deleted file whose stored id does not match its file name.
+  const impostor = createNoteRecord({ id: 'note-other', title: 'Impostor' })
+  await writeFile(deletedFile(store, 'note-impostor'), JSON.stringify(impostor), 'utf8')
+
+  const listing = await store.listDeleted()
+  const byId = new Map(listing.map((item) => [item.id, item]))
+  assert.deepEqual([...byId.keys()].sort(), [
+    'note-broken',
+    'note-fine',
+    'note-impostor',
+    'note-wrong'
+  ])
+
+  // The readable one is still restorable, and is not dragged down by its neighbours.
+  assert.equal(byId.get('note-fine').restorable, true)
+  assert.equal(byId.get('note-fine').error, undefined)
+
+  for (const id of ['note-broken', 'note-wrong', 'note-impostor']) {
+    assert.equal(byId.get(id).restorable, false, `${id} must not be offered as restorable`)
+    assert.ok((byId.get(id).error ?? '').length > 0, `${id} must explain why it cannot be restored`)
+  }
+  assert.match(byId.get('note-impostor').error ?? '', /does not match the file name/)
+
+  // Restoring a corrupt item is refused, not thrown.
+  const refused = await store.restoreDeleted('note-broken')
+  assert.equal(refused.restored, false)
+  // And the readable note is still restoreable afterwards.
+  assert.deepEqual(await store.restoreDeleted('note-fine'), { restored: true })
+})
+
+// --- bounded note backups (Phase 10A) ---------------------------------------
+
+test('saving over a note keeps a bounded history of its previous versions', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  // The first save has no previous file, so it makes no backup.
+  await store.save(createNoteRecord({ id: 'note-history', title: 'v0' }))
+  assert.deepEqual(await versionFiles(store, 'note-history'), [])
+
+  // Seven further saves, each a real change, so seven versions are produced and pruned to five.
+  // (A tiny gap keeps each backup's millisecond stamp distinct.)
+  for (let step = 1; step <= 7; step += 1) {
+    await wait(2)
+    await store.save(createNoteRecord({ id: 'note-history', title: `v${step}` }))
+  }
+
+  const files = await versionFiles(store, 'note-history')
+  assert.equal(files.length, 5, `expected the five most recent versions, got ${files.length}`)
+
+  // Newest kept version is the second-to-last content; the oldest kept one is v2.
+  const read = async (name) =>
+    JSON.parse(await readFile(join(store.paths.versions, 'note-history', name), 'utf8'))
+  assert.equal((await read(files.at(-1))).title, 'v6')
+  assert.equal((await read(files[0])).title, 'v2')
+
+  // Every kept version is complete JSON that still carries the note's own id.
+  for (const name of files) {
+    assert.ok(name.endsWith(NOTE_FILE_SUFFIX))
+    assert.equal((await read(name)).id, 'note-history')
+  }
+
+  // The live note is the newest save.
+  assert.equal((await store.load('note-history')).title, 'v7')
+})
+
+test('a redundant save writes no version, and a failing backup never affects the save', async (t) => {
+  const base = await scratch(t)
+  const store = createNoteStore(base)
+  await store.ensureLayout()
+
+  const first = createNoteRecord({ id: 'note-safe', title: 'First' })
+  await store.save(first)
+  // An identical re-save (the autosave queue can redeliver one) is not a new version.
+  await store.save(first)
+  assert.deepEqual(await versionFiles(store, 'note-safe'), [])
+
+  // Sabotage the history: make `Versions` a file, so creating a note's version folder fails.
+  // A backup is best-effort, so the next save must still succeed and hold the new contents.
+  await rm(store.paths.versions, { recursive: true, force: true })
+  await writeFile(store.paths.versions, 'not a directory', 'utf8')
+
+  const second = createNoteRecord({ id: 'note-safe', title: 'Second' })
+  await store.save(second)
+
+  assert.deepEqual(await store.load('note-safe'), second)
+  const raw = await readFile(noteFile(store, 'note-safe'), 'utf8')
+  assert.equal(JSON.parse(raw).title, 'Second')
 })
 
 // --- loading everything, with damage ---------------------------------------
