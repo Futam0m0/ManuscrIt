@@ -17,7 +17,7 @@ import {
 } from '../../../shared/paper'
 import { inkFromStyle } from '../../../shared/richText'
 import { NoteEditor } from '../editor/NoteEditor'
-import { stainVars } from '../paperSurface'
+import { PAPER_TEXTURE_URLS } from '../paperTextures'
 import {
   beginPaperSave,
   paperSaveState,
@@ -315,19 +315,25 @@ export default function NoteWindow() {
    * (see `setNotePaper`), so the local `paperChoice` is what makes a change visible at once -
    * exactly why ink and initials keep their own local choice. A note with no paper fields of
    * its own reads as the defaults (the look it has always had) and an unknown stored value
-   * falls back the same way, both through `paperFromStyle`. The stain anchors are derived
-   * from the note id so the ageing pattern is stable and unique.
+   * falls back the same way, both through `paperFromStyle`.
+   *
+   * The material's bundled WebP is applied inline because Vite fingerprints the asset URL, so
+   * it cannot live in the stylesheet. The sheet covers the whole window (`cover`, `center`,
+   * `no-repeat`), and only the material is rendered - the edge and detail classes the shared
+   * helper still emits carry no rules any more.
    */
   const storedPaper = state ? paperFromStyle(state.note.style) : DEFAULT_PAPER
   const paper = paperChoice ?? storedPaper
-  const paperStainStyle = stainVars(state?.note.id ?? '') as CSSProperties
+  const paperStyle: CSSProperties = {
+    backgroundImage: `url("${PAPER_TEXTURE_URLS[paper.material]}")`
+  }
 
   return (
     <div className="stage">
       <div className="note">
         <div
           className={`note__paper ${paperClasses(paper)}`}
-          style={paperStainStyle}
+          style={paperStyle}
           aria-hidden="true"
         />
         <div

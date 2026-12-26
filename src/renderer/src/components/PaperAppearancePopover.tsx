@@ -1,13 +1,25 @@
-import type { PointerEvent } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
 import {
   PAPER_DETAILS,
   PAPER_EDGE_OPTIONS,
   PAPER_MATERIALS,
   paperClasses,
   paperEdgeSelection,
-  type PaperAppearance
+  type PaperAppearance,
+  type PaperMaterialId
 } from '../../../shared/paper'
+import { PAPER_TEXTURE_URLS } from '../paperTextures'
 import { setMaterial, setEdge, toggleDetail } from '../paperAppearance'
+
+/**
+ * A swatch's inline background: the material's bundled WebP, exactly the sheet the note
+ * paints. Vite fingerprints the asset URL, so it cannot live in the stylesheet - the swatch
+ * carries the same `note__paper` class (for `cover` / `center` / `no-repeat`) and this inline
+ * image, so a swatch and the note can never drift apart.
+ */
+const swatchStyle = (material: PaperMaterialId): CSSProperties => ({
+  backgroundImage: `url("${PAPER_TEXTURE_URLS[material]}")`
+})
 
 /**
  * The paper-appearance panel: a material, an edge and five independent details.
@@ -20,9 +32,10 @@ import { setMaterial, setEdge, toggleDetail } from '../paperAppearance'
  * leave the note, never reach past the transparent window, and never intercept anything outside
  * itself. It scrolls internally when a note is too small to show it whole.
  *
- * Every choice is painted with the note's **own** paper classes - `paperClasses()` puts the
- * shared material/edge/detail classes on a miniature of the paper layer - so a swatch in the
- * panel and the note itself can never drift apart.
+ * Every swatch is a miniature of the note's own paper layer: it carries the shared
+ * `paperClasses()` tokens and the material's bundled WebP applied inline, so a swatch and the
+ * note can never drift apart. Only the material changes what a swatch looks like - the edge and
+ * detail classes carry no rules any more (Phase 7D4), so those rows differ only by their label.
  *
  * The panel decides nothing: it is handed the appearance currently on screen and reports the
  * complete appearance a press should produce. The note window owns the state, the preview and
@@ -102,6 +115,7 @@ export function PaperAppearancePopover({
                     edge: appearance.edge,
                     details: {}
                   })}`}
+                  style={swatchStyle(option.id)}
                   aria-hidden="true"
                 />
                 <span className="paper-popover__option-name">{option.label}</span>
@@ -135,6 +149,7 @@ export function PaperAppearancePopover({
                     edge: option.id,
                     details: {}
                   })}`}
+                  style={swatchStyle(appearance.material)}
                   aria-hidden="true"
                 />
                 <span className="paper-popover__option-name">{option.label}</span>

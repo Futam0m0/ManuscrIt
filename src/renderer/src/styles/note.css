@@ -23,238 +23,59 @@ body {
   cursor: default;
 }
 
-/* padding leaves room for the drop shadow, which must stay inside the window */
+/*
+ * The stage fills the whole window with no padding: the paper has to reach every window
+ * edge, so nothing is reserved around the note for a shadow or a border any more.
+ */
 .stage {
   height: 100%;
   width: 100%;
-  padding: 12px;
   display: flex;
 }
 
 /*
- * `.note` is now only the layout container: the header, body, footer and resize grips
- * are still its in-flow children, but nothing is *painted* here any more.
+ * `.note` is only the layout container: the header, body, toolbar and resize grips are its
+ * in-flow children, but nothing is *painted* here. `isolation` makes `.note` its own stacking
+ * context so the paper layer can sit at `z-index:-1` (behind the text) without escaping
+ * behind the stage.
  *
- * The 1px transparent border is deliberate - it keeps the content box exactly the size it
- * had while the visible border lived here, so moving the paint onto the paper layer cannot
- * nudge the text. `isolation` makes `.note` its own stacking context so the paper layer can
- * sit at `z-index:-1` (behind the text) without escaping behind the stage.
+ * There is no border, radius or shadow any more: the paper itself is the note's only visual,
+ * and it has to reach every window boundary.
  */
 .note {
   position: relative;
   flex: 1;
-  /* allow the note to shrink to the window size instead of overflowing it, so the
-     padding stays consistent at the minimum dimensions */
+  /* allow the note to shrink to the window size instead of overflowing it */
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid transparent;
-  border-radius: 4px;
   isolation: isolate;
 }
 
 /* --- paper layer ----------------------------------------------------------- */
 /*
- * Every visual of the paper is painted on this single decorative layer. It is absolutely
- * positioned over the note, never takes input, and is split into:
+ * One opaque sheet of paper covering the whole note window.
  *
- *  - `.note__paper`         - the outer drop shadow (and, for an irregular edge, a
- *                             `drop-shadow` that follows the masked silhouette),
- *  - `.note__paper::before` - the material fill, the optional detail textures, the border,
- *                             the inner shadows and the edge silhouette itself, and
- *  - `.note__paper::after`  - the independent curled corner, shown by `paper-detail--curl`.
+ * The selected material's bundled WebP paints the note: `cover` + `center` + `no-repeat`
+ * fills the window from its centre outward, cropping only where the sheet's aspect ratio
+ * differs from the window's. The image is never tiled, mirrored, stretched or distorted,
+ * and because it is opaque the transparent window is fully painted - no desktop wallpaper
+ * can show through anywhere inside the window rectangle.
  *
- * `inset: -1px` lines the layer up with the note's *border box* rather than its padding
- * box, which is exactly where the old background and border were painted - so the default
- * appearance is unchanged to the pixel.
+ * The layer draws nothing else: no edge silhouette, mask, clip path, shadow, border,
+ * rounded corner or margin. A note is a clean rectangle reaching every boundary of the
+ * native note window. A legacy `paperEdge` / `paperDetails` a note may still store has no
+ * effect here - only the material is rendered.
  */
 .note__paper {
   position: absolute;
-  inset: -1px;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: 4px;
-  box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.45),
-    0 2px 6px rgba(0, 0, 0, 0.35);
-  /* Deterministic ageing / weathering anchors. The renderer overrides these per note from
-     the note id (see `paperSurface.ts`), so no two notes stain identically and reopening
-     a note keeps the same arrangement. */
-  --stain-1-x: 26%;
-  --stain-1-y: 34%;
-  --stain-2-x: 72%;
-  --stain-2-y: 22%;
-  --stain-3-x: 54%;
-  --stain-3-y: 78%;
-}
-
-.note__paper::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 4px;
-  pointer-events: none;
-  border: 1px solid rgba(122, 86, 45, 0.55);
-  box-shadow:
-    inset 0 0 34px rgba(120, 84, 40, 0.35),
-    inset 0 0 4px rgba(120, 84, 40, 0.5);
-  /* One layer per axis: the material fill at the bottom, the three tiled/gradient details
-     above it. Each `var()` is empty (`none`) unless its class is present, so all five
-     details combine independently with any material and any edge. The layer list is static
-     (a missing detail contributes a transparent `none` layer), which keeps the default
-     `background-size`/`background-repeat` meaningful: gradients fill the box, while the SVG
-     tiles repeat at their own intrinsic size. */
-  background-image:
-    var(--paper-ageing, none),
-    var(--paper-fibres, none),
-    var(--paper-texture, none),
-    var(--paper-material, none);
-}
-
-/* --- paper materials ------------------------------------------------------- */
-/* Aged parchment: exactly the Phase 5 recipe, kept as the default. */
-.note__paper.paper-material--aged-parchment {
-  --paper-material:
-    radial-gradient(circle at 12% 6%, rgba(255, 250, 230, 0.85), rgba(255, 250, 230, 0) 60%),
-    radial-gradient(circle at 88% 94%, rgba(150, 110, 60, 0.28), rgba(150, 110, 60, 0) 55%),
-    linear-gradient(135deg, #efe0b8 0%, #e6d3a3 45%, #dcc691 100%);
-}
-
-/* Vellum: paler, lower-contrast skin with a soft diagonal sheen. */
-.note__paper.paper-material--vellum {
-  --paper-material:
-    linear-gradient(126deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 40%),
-    radial-gradient(circle at 82% 10%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 55%),
-    linear-gradient(135deg, #fbf6ea 0%, #f6efdd 45%, #ede2c8 100%);
-}
-
-/* Weathered parchment: desaturated, older, with per-note blotches. */
-.note__paper.paper-material--weathered-parchment {
-  --paper-material:
-    radial-gradient(circle at var(--stain-1-x) var(--stain-1-y), rgba(112, 82, 46, 0.22), rgba(112, 82, 46, 0) 30%),
-    radial-gradient(circle at var(--stain-2-x) var(--stain-2-y), rgba(102, 76, 44, 0.18), rgba(102, 76, 44, 0) 26%),
-    radial-gradient(circle at var(--stain-3-x) var(--stain-3-y), rgba(122, 94, 54, 0.14), rgba(122, 94, 54, 0) 24%),
-    radial-gradient(circle at 14% 8%, rgba(255, 250, 232, 0.5), rgba(255, 250, 232, 0) 58%),
-    linear-gradient(135deg, #ddd1ad 0%, #d3c49c 48%, #c7b588 100%);
-}
-
-/* Handmade paper: cooler, uneven tint with a baked-in tile of fibre flecks. */
-.note__paper.paper-material--handmade-paper {
-  --paper-material:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cg fill='%236a5a3c' fill-opacity='0.08'%3E%3Crect x='6' y='9' width='4' height='1'/%3E%3Crect x='22' y='18' width='1' height='4'/%3E%3Crect x='40' y='7' width='5' height='1'/%3E%3Crect x='54' y='24' width='1' height='5'/%3E%3Crect x='12' y='34' width='6' height='1'/%3E%3Crect x='33' y='44' width='1' height='4'/%3E%3Crect x='48' y='38' width='5' height='1'/%3E%3Crect x='8' y='52' width='1' height='5'/%3E%3Crect x='26' y='58' width='4' height='1'/%3E%3Crect x='44' y='56' width='1' height='4'/%3E%3Crect x='58' y='48' width='4' height='1'/%3E%3C/g%3E%3C/svg%3E"),
-    radial-gradient(circle at 30% 22%, rgba(255, 255, 250, 0.32), rgba(255, 255, 250, 0) 62%),
-    linear-gradient(135deg, #ede5d0 0%, #e4dac1 50%, #dcd0b3 100%);
-}
-
-/* --- paper edges ----------------------------------------------------------- */
-/*
- * Deckled and torn reshape the paper's *silhouette* with a stretched SVG mask on
- * `::before`. The mask is drawn in a 0-100 viewBox and stretched to the note
- * (`mask-size: 100% 100%` + `preserveAspectRatio="none"`), so it scales with the window
- * instead of being fixed like `clip-path: path()`. Masking would also clip the element's
- * own `box-shadow`, so the outer shadow is dropped and replaced by a `drop-shadow` on the
- * unmasked wrapper, which follows the masked silhouette.
- *
- * Both masks stay inside the 0-100 box, so the paper never sticks out of the window and
- * never leaves a transparent halo over the desktop.
- *
- * `straight` (the default) and the vocabulary-only `curled` edge add no mask here - the
- * curled *look* is the independent `curl` detail below.
- */
-.note__paper.paper-edge--deckled,
-.note__paper.paper-edge--torn {
-  box-shadow: none;
-  filter: drop-shadow(0 0 1px rgba(122, 86, 45, 0.55)) drop-shadow(0 9px 15px rgba(0, 0, 0, 0.45));
-}
-
-.note__paper.paper-edge--deckled::before,
-.note__paper.paper-edge--torn::before {
-  -webkit-mask-image: var(--edge-mask);
-  mask-image: var(--edge-mask);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-}
-
-/*
- * Deckled is a *fine* edge: many small, shallow, softly-rounded scallops (a hand-made
- * paper's deckle), drawn as a quadratic chain through ~4.5-unit steps. Torn is a *coarse*
- * edge: far fewer segments (~12 units apart) joined by straight lines, each displaced by a
- * deep, irregular notch or protrusion. The two therefore differ in *shape language*
- * (rounded vs angular), *frequency* (~88 vs ~32 points) and *amplitude* (~1.2 vs ~2.9
- * units) rather than in amplitude alone - which is what keeps them distinguishable once the
- * 0-100 box is stretched down to the 180x140 minimum note.
- */
-.note__paper.paper-edge--deckled {
-  --edge-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' d='M1.15 2.75 Q1.7 1.7 3.95 1.19 Q6.2 0.68 8.45 1.62 Q10.7 2.56 12.95 1.91 Q15.2 1.26 17.45 1.72 Q19.7 2.18 21.95 2.17 Q24.2 2.15 26.45 1.57 Q28.7 0.98 30.95 1.93 Q33.2 2.88 35.45 2.5 Q37.7 2.12 39.95 1.54 Q42.2 0.96 44.45 1.82 Q46.7 2.68 48.95 1.68 Q51.2 0.68 53.45 1.66 Q55.7 2.63 57.95 2.62 Q60.2 2.6 62.45 2.45 Q64.7 2.31 66.95 1.72 Q69.2 1.14 71.45 0.89 Q73.7 0.65 75.95 1.65 Q78.2 2.66 80.45 1.64 Q82.7 0.62 84.95 0.59 Q87.2 0.56 89.45 1.71 Q91.7 2.86 93.95 2.01 Q96.2 1.16 97.25 1.43 Q98.3 1.7 97.91 3.95 Q97.53 6.2 98.29 8.45 Q99.06 10.7 99.26 12.95 Q99.45 15.2 99.28 17.45 Q99.11 19.7 98.13 21.95 Q97.15 24.2 97.42 26.45 Q97.7 28.7 98.44 30.95 Q99.17 33.2 98.21 35.45 Q97.24 37.7 97.45 39.95 Q97.67 42.2 98.42 44.45 Q99.18 46.7 99.24 48.95 Q99.3 51.2 98.6 53.45 Q97.9 55.7 97.77 57.95 Q97.63 60.2 97.63 62.45 Q97.62 64.7 98.37 66.95 Q99.11 69.2 98.16 71.45 Q97.21 73.7 98.17 75.95 Q99.13 78.2 98.97 80.45 Q98.81 82.7 98.88 84.95 Q98.96 87.2 98.39 89.45 Q97.82 91.7 97.51 93.95 Q97.2 96.2 97.75 97.25 Q98.3 98.3 96.05 98.74 Q93.8 99.18 91.55 99.09 Q89.3 99 87.05 98.14 Q84.8 97.27 82.55 97.6 Q80.3 97.92 78.05 97.88 Q75.8 97.83 73.55 97.56 Q71.3 97.29 69.05 97.46 Q66.8 97.63 64.55 97.47 Q62.3 97.31 60.05 97.2 Q57.8 97.1 55.55 97.22 Q53.3 97.33 51.05 98.32 Q48.8 99.31 46.55 99.11 Q44.3 98.91 42.05 98.8 Q39.8 98.7 37.55 98.31 Q35.3 97.92 33.05 97.53 Q30.8 97.15 28.55 98.29 Q26.3 99.42 24.05 99.38 Q21.8 99.34 19.55 98.39 Q17.3 97.45 15.05 97.4 Q12.8 97.35 10.55 98.23 Q8.3 99.1 6.05 98.35 Q3.8 97.59 2.75 97.95 Q1.7 98.3 1.29 96.05 Q0.89 93.8 1.04 91.55 Q1.2 89.3 1.03 87.05 Q0.86 84.8 1.67 82.55 Q2.48 80.3 1.58 78.05 Q0.68 75.8 1.5 73.55 Q2.32 71.3 2.24 69.05 Q2.17 66.8 1.42 64.55 Q0.66 62.3 0.83 60.05 Q1 57.8 1.94 55.55 Q2.89 53.3 2.6 51.05 Q2.3 48.8 2.53 46.55 Q2.76 44.3 2.04 42.05 Q1.33 39.8 1.83 37.55 Q2.34 35.3 2.24 33.05 Q2.15 30.8 1.63 28.55 Q1.11 26.3 1.1 24.05 Q1.09 21.8 0.86 19.55 Q0.63 17.3 0.83 15.05 Q1.03 12.8 1.7 10.55 Q2.37 8.3 1.48 6.05 Q0.6 3.8 1.15 2.75 Z'/%3E%3C/svg%3E");
-}
-
-.note__paper.paper-edge--torn {
-  --edge-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' d='M0.51 0.51 L12.40 0.81 L21.40 0.10 L34.40 0.89 L42.40 0.93 L59.40 0.14 L70.40 0.19 L98.86 0.86 L99.49 0.51 L99.76 12.40 L99.22 21.40 L99.12 34.40 L99.10 42.40 L99.12 59.40 L99.19 70.40 L99.81 98.86 L99.49 99.49 L87.60 99.80 L78.60 98.98 L65.60 99.08 L57.60 99.87 L40.60 99.13 L29.60 99.22 L1.14 99.16 L0.51 99.49 L0.23 87.60 L0.15 78.60 L0.29 65.60 L0.13 57.60 L0.15 40.60 L0.82 29.60 L0.84 1.14 Z'/%3E%3C/svg%3E");
-}
-
-/* --- paper details --------------------------------------------------------- */
-/* Surface texture: one small tiled SVG of faint speckles, repeated at its intrinsic size. */
-.note__paper.paper-detail--texture {
-  --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='%235a3c1e' fill-opacity='0.05'%3E%3Ccircle cx='8' cy='14' r='1.3'/%3E%3Ccircle cx='28' cy='6' r='0.9'/%3E%3Ccircle cx='44' cy='20' r='1.6'/%3E%3Ccircle cx='62' cy='10' r='1'/%3E%3Ccircle cx='82' cy='18' r='1.2'/%3E%3Ccircle cx='16' cy='38' r='1.1'/%3E%3Ccircle cx='38' cy='46' r='1.5'/%3E%3Ccircle cx='58' cy='36' r='0.8'/%3E%3Ccircle cx='76' cy='44' r='1.3'/%3E%3Ccircle cx='90' cy='34' r='1'/%3E%3Ccircle cx='10' cy='64' r='1.4'/%3E%3Ccircle cx='30' cy='70' r='1'/%3E%3Ccircle cx='50' cy='60' r='0.9'/%3E%3Ccircle cx='68' cy='72' r='1.5'/%3E%3Ccircle cx='86' cy='62' r='1.1'/%3E%3Ccircle cx='22' cy='88' r='1.2'/%3E%3Ccircle cx='46' cy='84' r='1'/%3E%3Ccircle cx='64' cy='90' r='1.4'/%3E%3Ccircle cx='84' cy='86' r='0.9'/%3E%3C/g%3E%3C/svg%3E");
-}
-
-/* Visible fibres: a second tiled SVG of sparse short strokes. */
-.note__paper.paper-detail--fibres {
-  --paper-fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72'%3E%3Cg stroke='%236b4a24' stroke-opacity='0.08' stroke-width='0.7' stroke-linecap='round'%3E%3Cpath d='M6 12 l9 -3'/%3E%3Cpath d='M30 8 l7 5'/%3E%3Cpath d='M52 14 l10 -4'/%3E%3Cpath d='M14 34 l11 2'/%3E%3Cpath d='M40 30 l8 -6'/%3E%3Cpath d='M60 38 l7 4'/%3E%3Cpath d='M8 54 l10 3'/%3E%3Cpath d='M34 58 l9 -4'/%3E%3Cpath d='M56 60 l8 3'/%3E%3Cpath d='M22 22 l6 8'/%3E%3Cpath d='M48 48 l7 6'/%3E%3C/g%3E%3C/svg%3E");
-}
-
-/* Ageing and stains: a few soft radial marks anchored at deterministic per-note positions,
-   so two notes differ while a reopened note is unchanged. */
-.note__paper.paper-detail--ageing {
-  --paper-ageing:
-    radial-gradient(circle at var(--stain-1-x) var(--stain-1-y), rgba(118, 82, 38, 0.2), rgba(118, 82, 38, 0) 26%),
-    radial-gradient(circle at var(--stain-2-x) var(--stain-2-y), rgba(104, 72, 34, 0.16), rgba(104, 72, 34, 0) 22%),
-    radial-gradient(circle at var(--stain-3-x) var(--stain-3-y), rgba(132, 98, 50, 0.12), rgba(132, 98, 50, 0) 20%);
-}
-
-/* Depth: keeps the baseline inner shadows and adds a top highlight and a bottom shade,
-   staying inside the same 12px stage budget. */
-.note__paper.paper-detail--depth::before {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 252, 240, 0.55),
-    inset 0 -3px 8px rgba(96, 64, 28, 0.3),
-    inset 0 0 34px rgba(120, 84, 40, 0.35),
-    inset 0 0 4px rgba(120, 84, 40, 0.5);
-}
-
-/* Curl: an independent lifted corner. It composes with any edge (it is not a silhouette)
-   and stays inside the note's own corner, so nothing leaves the window. */
-.note__paper.paper-detail--curl::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 30px;
-  height: 30px;
-  pointer-events: none;
-  border-bottom-right-radius: 4px;
-  background: linear-gradient(
-    to top left,
-    rgba(226, 206, 158, 0.95) 0%,
-    rgba(255, 250, 232, 0.85) 40%,
-    rgba(120, 84, 40, 0.28) 46%,
-    rgba(255, 252, 240, 0) 56%
-  );
-  filter: drop-shadow(-2px -2px 3px rgba(70, 45, 18, 0.28));
-}
-
-/* worn, slightly darker edges */
-.note::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 62%, rgba(96, 64, 28, 0.3) 100%);
-  mix-blend-mode: multiply;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .note__header {
@@ -351,8 +172,8 @@ body {
 }
 
 /* --- resize handles -------------------------------------------------------- */
-/* Subtle marks that fade in while the pointer is over the note. They sit above the
-   worn-edge overlay (`.note::after`) and stop pointer events from starting a drag. */
+/* Subtle marks that fade in while the pointer is over the note. They sit above the paper
+   layer and stop pointer events from starting a drag. */
 .note__handle {
   position: absolute;
   z-index: 3;
@@ -582,8 +403,9 @@ body {
   box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
 }
 
-/* A miniature of the note's own paper layer: the shared material/edge classes paint it, so a
-   swatch and the note can never drift apart. */
+/* A miniature of the note's own paper layer: it carries the shared material class and the
+   material's bundled WebP is applied inline (from `PAPER_TEXTURE_URLS`), so a swatch and the
+   note can never drift apart. */
 .paper-popover__swatch {
   position: relative;
   inset: auto;
@@ -592,6 +414,9 @@ body {
   height: 22px;
   border-radius: 2px;
   box-shadow: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .paper-popover__toggle {
@@ -639,4 +464,3 @@ body {
   outline: 2px solid rgba(96, 64, 28, 0.8);
   outline-offset: 1px;
 }
-
