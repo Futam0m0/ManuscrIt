@@ -23,25 +23,22 @@
  *    A note with no paper fields still renders the approved default material; the four
  *    materials paint four distinct bundled WebP sheets, each covering the whole window
  *    (`cover` / `center` / `no-repeat`) with no mask, clip path, shadow, border, radius or
- *    margin; the paper reaches every window boundary (no wallpaper gap); the three picker
- *    edges and the five details still reach their classes but change nothing about how the
- *    paper is painted; the decorative layer never intercepts input; and the paper still fills
- *    the window at the smallest and largest sizes. Since the edge and the details are
- *    preview-only now, they are driven through the note's own popover (`setPreview`).
+ *    margin; the paper reaches every window boundary (no wallpaper gap); the decorative layer
+ *    never intercepts input; and the paper still fills the window at the smallest and largest
+ *    sizes.
  *
- *  Section 3 - the appearance popover.
- *    The toolbar button (`❧`, "Paper appearance"); open/close (button, Escape, outside press,
- *    inside press); the four-material grid; the three-edge grid (Straight/Deckled/Torn,
- *    never Curled); the five independent detail switches; immediate preview; material-only
- *    persistence; last-write-wins under rapid changes; a visible save failure; no leakage
- *    between notes; layout at the 180x140 minimum; and regression of the editor and drag
- *    surface.
+ *  Section 3 - the quill writing-settings palette.
+ *    The heading quill button (`❧`, "Writing settings"); open/close (button, Escape, outside
+ *    press, inside press); the four-material grid previewed with the bundled sheets; immediate
+ *    preview; material-only persistence; last-write-wins under rapid changes; a visible save
+ *    failure; no leakage between notes; layout at the 180x140 minimum; the *absence* of any
+ *    edge or paper-detail control; and regression of the editor and drag surface.
  *
  *  Section 4 - legacy paper fields.
- *    A note seeded on disk before launch - carrying a legacy `paperEdge`, five `paperDetails`
- *    switches and an unknown style field - keeps every one of them when its material changes,
- *    while the legacy `curled` edge renders, reads as Straight in the picker, and is never
- *    rewritten by a material change.
+ *    Notes seeded on disk before launch - one carrying a legacy `paperEdge`, five `paperDetails`
+ *    switches and an unknown style field, one carrying the legacy `curled` edge - keep every one
+ *    of them when their material changes, while their legacy classes still reach the paper layer
+ *    but paint nothing (the note stays a clean rectangle).
  *
  * Usage:
  *   npm run build
@@ -73,24 +70,13 @@ const TRANSCRIPT = join(ROOT, 'scripts', 'verify', 'results', 'paper.txt')
 const USER_DATA_DIR = join(ROOT, '.electron-userdata-paper')
 
 const MATERIALS = ['aged-parchment', 'vellum', 'weathered-parchment', 'handmade-paper']
-/** The edges the *picker* offers. `curled` is legacy-only and cannot be driven from the UI. */
-const EDGE_CHOICES = ['straight', 'deckled', 'torn']
-const DETAILS = ['texture', 'fibres', 'ageing', 'depth', 'curl']
 
-/** Labels the popover prints, so a preview can be driven by the ids the app stores. */
+/** Labels the palette prints, so a selection can be driven by the ids the app stores. */
 const MATERIAL_LABELS = {
   'aged-parchment': 'Aged Parchment',
   vellum: 'Vellum',
   'weathered-parchment': 'Weathered Parchment',
   'handmade-paper': 'Handmade Paper'
-}
-const EDGE_LABELS = { straight: 'Straight', deckled: 'Deckled', torn: 'Torn' }
-const DETAIL_LABELS = {
-  texture: 'Surface Texture',
-  fibres: 'Visible Fibres',
-  ageing: 'Ageing and Stains',
-  depth: 'Natural Shadows and Depth',
-  curl: 'Curled Corners'
 }
 
 /**
@@ -148,40 +134,9 @@ function paperInfo(cdp) {
 }
 
 /**
- * The *painted surface* of the paper: everything that could make two appearances look
- * different, with the class tokens deliberately left out.
- *
- * A legacy `paperEdge` / `paperDetails` may still add its class to the element, but the point
- * of the corrected rendering is that no class changes a single painted property - so two
- * appearances compare equal here exactly when they look the same.
- */
-function surface(info) {
-  if (!info) return null
-  return JSON.stringify({
-    backgroundImage: info.backgroundImage,
-    backgroundSize: info.backgroundSize,
-    backgroundPosition: info.backgroundPosition,
-    backgroundRepeat: info.backgroundRepeat,
-    maskImage: info.maskImage,
-    clipPath: info.clipPath,
-    boxShadow: info.boxShadow,
-    filter: info.filter,
-    borderTopWidth: info.borderTopWidth,
-    borderTopStyle: info.borderTopStyle,
-    borderTopColor: info.borderTopColor,
-    borderTopLeftRadius: info.borderTopLeftRadius,
-    marginTop: info.marginTop
-  })
-}
-
-/**
  * Bounding rectangles of the note, the paper layer, the stage and the window, plus the
  * layout properties that prove neither the note nor the stage leaves any room around the
  * paper (no padding, border, radius, shadow or margin).
- *
- * These are the *elements'* boxes, not a pixel sample of what is painted. Since the corrected
- * rendering paints nothing beyond the element rectangles (no mask, shadow or silhouette), the
- * paper's rect equalling the viewport is now a statement about every painted pixel too.
  */
 function geometry(cdp) {
   return cdp.evaluate(`(() => {
@@ -263,14 +218,15 @@ function dragPointOnHeader(cdp) {
   })()`)
 }
 
-/* -------------------------------------------------------- popover reading helpers */
+/* -------------------------------------------------------- palette reading helpers */
 
 /**
- * A snapshot of the popover and the toolbar button that toggles it.
+ * A snapshot of the note's heading quill button, the basic formatting bar and (when open) the
+ * floating writing-settings palette.
  *
  * Each entry in `grips` is computed with `elementFromPoint` at that grip's centre: a grip
- * whose centre resolves to the panel is a grip the panel is standing on, which is exactly
- * what the panel's inset has to avoid.
+ * whose centre resolves to the palette is a grip the palette is standing on, which is exactly
+ * what the palette's inset has to avoid.
  */
 function uiState(cdp) {
   return cdp.evaluate(`(() => {
@@ -279,9 +235,10 @@ function uiState(cdp) {
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
     }
     const note = document.querySelector('.note')
-    const toolbarButton = document.querySelector('.format-toolbar__button--paper')
+    const quillButton = document.querySelector('.note__quill')
+    const actionButton = document.querySelector('.note__action')
     const boldButton = document.querySelector('.format-toolbar__button--bold')
-    const panel = document.querySelector('.paper-popover')
+    const panel = document.querySelector('.quill-palette')
 
     const out = {
       note: note ? rect(note) : null,
@@ -289,45 +246,52 @@ function uiState(cdp) {
       viewport: { width: window.innerWidth, height: window.innerHeight },
       paperClass: document.querySelector('.note__paper')?.className ?? null,
       hasEditor: !!document.querySelector('.note-editor__content'),
-      button: toolbarButton
+      button: quillButton
         ? {
-            label: toolbarButton.getAttribute('aria-label'),
-            title: toolbarButton.getAttribute('title'),
-            glyph: (toolbarButton.textContent || '').trim(),
-            expanded: toolbarButton.getAttribute('aria-expanded'),
-            hasPopup: toolbarButton.getAttribute('aria-haspopup'),
-            active: toolbarButton.classList.contains('is-active'),
-            size: { width: Math.round(toolbarButton.getBoundingClientRect().width), height: Math.round(toolbarButton.getBoundingClientRect().height) }
+            label: quillButton.getAttribute('aria-label'),
+            title: quillButton.getAttribute('title'),
+            glyph: (quillButton.textContent || '').trim(),
+            expanded: quillButton.getAttribute('aria-expanded'),
+            hasPopup: quillButton.getAttribute('aria-haspopup'),
+            active: quillButton.classList.contains('is-active'),
+            rect: rect(quillButton),
+            size: { width: Math.round(quillButton.getBoundingClientRect().width), height: Math.round(quillButton.getBoundingClientRect().height) }
           }
+        : null,
+      actionSize: actionButton
+        ? { width: Math.round(actionButton.getBoundingClientRect().width), height: Math.round(actionButton.getBoundingClientRect().height) }
         : null,
       boldSize: boldButton
         ? { width: Math.round(boldButton.getBoundingClientRect().width), height: Math.round(boldButton.getBoundingClientRect().height) }
         : null,
-      existingControls: {
+      // The always-visible basic bar - present whether or not the palette is open.
+      basicControls: {
         bold: !!document.querySelector('.format-toolbar__button--bold'),
         italic: !!document.querySelector('.format-toolbar__button--italic'),
         underline: !!document.querySelector('.format-toolbar__button--underline'),
         strike: !!document.querySelector('.format-toolbar__button--strike'),
         bulletList: !!document.querySelector('.format-toolbar__group[aria-label="List"]'),
+        font: !!document.querySelector('select[aria-label="Font family"]')
+      },
+      // The secondary controls live in the palette; they are on screen only while it is open.
+      paletteControls: {
         noteInk: !!document.querySelector('select[aria-label="Whole-note ink colour"]'),
         selectionInk: !!document.querySelector('.format-toolbar__group[aria-label="Ink colour for the selection"]'),
         initial: !!document.querySelector('select[aria-label="Illuminated initial"]')
       },
+      // There must be no edge or paper-detail control anywhere in the finished interface.
+      edgeControls: document.querySelectorAll('[aria-label*="paper edge" i], [aria-label*="deckled" i], [aria-label*="torn edge" i], [aria-label*="curled edge" i]').length,
+      detailControls: document.querySelectorAll('[aria-label*="paper detail" i], [aria-label*="surface texture" i], [aria-label*="visible fibres" i], [aria-label*="ageing and stains" i], [aria-label*="natural shadows" i], [aria-label*="curled corners" i]').length,
       toolbar: (() => {
         const bar = document.querySelector('.format-toolbar')
         if (!bar) return null
         const cs = getComputedStyle(bar)
         const children = [...bar.children]
-        const br = bar.getBoundingClientRect()
         return {
           overflowY: cs.overflowY,
           clientHeight: bar.clientHeight,
           scrollHeight: bar.scrollHeight,
-          // Where the bar ends. The panel anchors its top here, so the panel's top edge can be
-          // checked against it directly rather than against a hard-coded number.
-          rect: { left: br.left, top: br.top, right: br.right, bottom: br.bottom, width: br.width, height: br.height },
-          childLabels: children.map((el) => el.getAttribute('aria-label') ?? el.className.split(' ')[0]),
-          paperGroupIsLast: !!bar.lastElementChild?.querySelector('.format-toolbar__button--paper')
+          childLabels: children.map((el) => el.getAttribute('aria-label') ?? el.className.split(' ')[0])
         }
       })(),
       grips: [...document.querySelectorAll('.note__handle')].map((grip) => {
@@ -339,7 +303,7 @@ function uiState(cdp) {
           cls: grip.className,
           zIndex: getComputedStyle(grip).zIndex,
           topIsGrip: top === grip,
-          topIsPanel: !!(top && top.closest && top.closest('.paper-popover'))
+          topIsPanel: !!(top && top.closest && top.closest('.quill-palette'))
         }
       })
     }
@@ -350,14 +314,15 @@ function uiState(cdp) {
     }
 
     const cs = getComputedStyle(panel)
-    const optionIn = (groupLabel, role) =>
+    const optionIn = (groupLabel) =>
       [...document.querySelectorAll('[aria-label=' + JSON.stringify(groupLabel) + '] > button')].map((b) => ({
-        name: (b.querySelector('.paper-popover__option-name')?.textContent || '').trim(),
+        name: (b.querySelector('.quill-palette__option-name')?.textContent || '').trim(),
         checked: b.getAttribute('aria-checked'),
-        role: b.getAttribute('role') ?? role,
+        role: b.getAttribute('role'),
         selected: b.classList.contains('is-selected'),
         focusable: b.tabIndex >= 0,
-        swatch: (b.querySelector('.paper-popover__swatch')?.className || '')
+        // The swatch is painted with the material's own bundled sheet as an inline background.
+        swatch: (b.querySelector('.quill-palette__swatch')?.getAttribute('style') || '')
       }))
 
     out.panel = {
@@ -368,57 +333,119 @@ function uiState(cdp) {
       overflowY: cs.overflowY,
       scrollHeight: panel.scrollHeight,
       clientHeight: panel.clientHeight,
-      tabbableControls: panel.querySelectorAll('button').length,
-      title: (panel.querySelector('.paper-popover__title')?.textContent || '').trim(),
-      error: (panel.querySelector('.paper-popover__error')?.textContent || '').trim() || null,
-      errorRole: panel.querySelector('.paper-popover__error')?.getAttribute('role') ?? null,
-      materials: optionIn('Paper material', 'radio'),
-      edges: optionIn('Paper edge', 'radio'),
-      details: [...panel.querySelectorAll('[aria-label="Paper details"] > button')].map((b) => ({
-        name: (b.querySelector('.paper-popover__option-name')?.textContent || '').trim(),
-        pressed: b.getAttribute('aria-pressed'),
-        on: b.classList.contains('is-on'),
-        focusable: b.tabIndex >= 0,
-        tick: (b.querySelector('.paper-popover__tick')?.textContent || '').trim()
-      }))
+      // Every control a keyboard can reach inside the palette.
+      tabbableControls: panel.querySelectorAll('button, select, input, [tabindex]').length,
+      headingTexts: [...panel.querySelectorAll('.quill-palette__heading')].map((h) => (h.textContent || '').trim()),
+      error: (panel.querySelector('.quill-palette__error')?.textContent || '').trim() || null,
+      errorRole: panel.querySelector('.quill-palette__error')?.getAttribute('role') ?? null,
+      materials: optionIn('Paper material')
     }
     return out
   })()`)
 }
 
 /**
- * Where the test presses to mean "outside the panel".
+ * The eight resize grips, each probed with the browser's own hit-testing while the palette is
+ * open.
  *
- * Before the corrected rendering the stage reserved 12px of padding around the note, so the
- * only meaningful "outside" was a point in that padding. The paper now reaches every window
- * boundary - there is no wallpaper gap and no stage padding left - so the note covers the whole
- * window and the only useful "outside" a press can mean is *outside the panel*.
+ * A grip is only reachable if a pointer over it actually reaches it. Every integer point inside
+ * a grip's box - clamped to the window, because a corner grip deliberately overhangs the note by
+ * a few pixels - is resolved with `document.elementFromPoint`, which is the very hit-test a real
+ * pointer event performs. A point that resolves to the palette is a point of the grip the
+ * palette is standing on, i.e. part of the grip a user could not grab.
  *
- * The note's editable body is the natural target (a press there is a plain click), but the open
- * panel can cover the whole body on a small note, so the heading is used as a fallback: the
- * panel is anchored below the toolbar and never reaches the heading.
+ * A point that resolves to a *different* grip still counts as reachable: two grips overlap at
+ * each corner by design, and either one resizes the note. What must never happen is a grip's own
+ * area resolving to the palette. (This is a DOM-level hit-test - the element a pointer reaches -
+ * which is exactly the property in question; it is not an OS-level window hit-test, and does not
+ * claim to be.)
+ */
+function gripsReachability(cdp) {
+  return cdp.evaluate(`(() => {
+    const W = window.innerWidth
+    const H = window.innerHeight
+    const panel = document.querySelector('.quill-palette')
+    const pr = panel ? panel.getBoundingClientRect() : null
+    const overlaps = (r) =>
+      !!pr && !(r.right <= pr.left || r.left >= pr.right || r.bottom <= pr.top || r.top >= pr.bottom)
+    return [...document.querySelectorAll('.note__handle')].map((grip) => {
+      const r = grip.getBoundingClientRect()
+      const cx = Math.round(r.left + r.width / 2)
+      const cy = Math.round(r.top + r.height / 2)
+      // Inset by 2px so the grip's own 2px rounded corners are never sampled, then clamp to the
+      // window (a corner grip overhangs the note, so part of its box is off-screen).
+      let x0 = Math.max(1, Math.floor(r.left) + 2)
+      let x1 = Math.min(W - 2, Math.ceil(r.right) - 2)
+      let y0 = Math.max(1, Math.floor(r.top) + 2)
+      let y1 = Math.min(H - 2, Math.ceil(r.bottom) - 2)
+      // Never leave a grip unsampled: fall back to its centre point if the inset removed the box.
+      if (x1 < x0) x0 = x1 = Math.min(Math.max(cx, 0), W - 1)
+      if (y1 < y0) y0 = y1 = Math.min(Math.max(cy, 0), H - 1)
+      let samples = 0
+      let onGrip = 0
+      let onPanel = 0
+      const other = new Set()
+      for (let x = x0; x <= x1; x += 2) {
+        for (let y = y0; y <= y1; y += 2) {
+          samples += 1
+          const top = document.elementFromPoint(x, y)
+          if (top && top.closest && top.closest('.note__handle')) onGrip += 1
+          else if (top && top.closest && top.closest('.quill-palette')) onPanel += 1
+          else other.add((top && (top.className || top.tagName)) || 'null')
+        }
+      }
+      return {
+        cls: grip.className.replace('note__handle ', ''),
+        samples,
+        onGrip,
+        onPanel,
+        otherBlocked: [...other],
+        overlapsPanel: overlaps(r),
+        reachable: samples > 0 && onGrip === samples
+      }
+    })
+  })()`)
+}
+
+/**
+ * Where the test presses to mean "outside the palette".
+ *
+ * With the paper reaching every window boundary there is no wallpaper gap left, so the only
+ * useful "outside" a press can mean is *outside the palette*. The heading's own drag surface is
+ * used first: a press there does not stop propagation, so it reaches the note window's own
+ * "close the palette" listener. The editable body is the fallback for a note large enough that
+ * the palette does not cover it.
  */
 function outsidePoint(cdp) {
   return cdp.evaluate(`(() => {
     const note = document.querySelector('.note')
     if (!note) return null
-    const scan = (selector) => {
-      const el = document.querySelector(selector)
-      if (!el) return null
-      const r = el.getBoundingClientRect()
+    const blocked = (hit) => !!(hit.closest && (hit.closest('.quill-palette') || hit.closest('.note__handle')))
+    const header = document.querySelector('.note__header')
+    if (header) {
+      const r = header.getBoundingClientRect()
+      for (let y = Math.round(r.top) + 2; y < r.bottom - 1; y += 2) {
+        for (let x = Math.round(r.left) + 2; x < r.right - 1; x += 2) {
+          const hit = document.elementFromPoint(x, y)
+          if (!hit || blocked(hit)) continue
+          if (hit === header) return { x, y, note: true, inPanel: false, target: 'note__header' }
+        }
+      }
+    }
+    const body = document.querySelector('.note-editor__content')
+    if (body) {
+      const r = body.getBoundingClientRect()
       for (let y = Math.round(r.top) + 2; y < r.bottom - 1; y += 3) {
         for (let x = Math.round(r.left) + 2; x < r.right - 1; x += 3) {
           const hit = document.elementFromPoint(x, y)
-          if (!hit) continue
-          if (hit.closest && (hit.closest('.paper-popover') || hit.closest('.note__handle'))) continue
-          if (hit === el || el.contains(hit)) {
+          if (!hit || blocked(hit)) continue
+          if (hit === body || body.contains(hit)) {
             return { x, y, note: note.contains(hit), inPanel: false, target: hit.className || hit.tagName }
           }
         }
       }
-      return null
     }
-    return scan('.note-editor__content') || scan('.note__header')
+    return null
   })()`)
 }
 
@@ -434,9 +461,8 @@ async function pressPoint(cdp, point) {
  * Press an element the way a user has to reach it: scroll it into view inside whichever
  * scroll container holds it, then press its centre with a real mouse press.
  *
- * Both containers involved are *designed* to scroll: the formatting bar wraps and scrolls
- * rather than overflowing, and the panel scrolls internally when four materials, three edges
- * and five switches do not fit - exactly what the minimum 180x140 note requires.
+ * The palette scrolls internally when the three sections do not fit - exactly what the
+ * minimum 180x140 note requires - so a material choice may have to be scrolled to first.
  *
  * The press is hit-tested first and throws if it would land on something else, so a harness
  * mistake (or a genuinely unreachable control) can never be mistaken for a pass.
@@ -445,10 +471,7 @@ async function pressElement(cdp, elementExpression, label) {
   const probe = await cdp.evaluate(`(() => {
     const el = ${elementExpression}
     if (!el) return { missing: true }
-    const bar = document.querySelector('.format-toolbar')
-    const barBefore = bar ? bar.scrollTop : null
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    const barAfter = bar ? bar.scrollTop : null
     const r = el.getBoundingClientRect()
     const x = Math.round(r.left + r.width / 2)
     const y = Math.round(r.top + r.height / 2)
@@ -457,8 +480,7 @@ async function pressElement(cdp, elementExpression, label) {
       x,
       y,
       hit: !!(top && (top === el || el.contains(top))),
-      blockedBy: top ? top.className : null,
-      barScroll: { before: barBefore, after: barAfter }
+      blockedBy: top ? top.className : null
     }
   })()`)
   if (probe.missing) throw new Error(`no element for ${label}`)
@@ -467,47 +489,27 @@ async function pressElement(cdp, elementExpression, label) {
   return probe
 }
 
-const PAPER_BUTTON = `document.querySelector('.format-toolbar__button--paper')`
+const QUILL_BUTTON = `document.querySelector('.note__quill')`
+const PALETTE_PRESENT = `!!document.querySelector('.quill-palette')`
 const radioByLabel = (group, text) =>
   `[...document.querySelectorAll('[aria-label=${q(group)}] > button')].find((b) => (b.textContent || '').includes(${q(text)}))`
-const detailByLabel = (text) =>
-  `[...document.querySelectorAll('[aria-label="Paper details"] > button')].find((b) => (b.textContent || '').includes(${q(text)}))`
+const materialByLabel = (text) => radioByLabel('Paper material', text)
 
-const pressButton = (cdp) => pressElement(cdp, PAPER_BUTTON, 'the paper-appearance button')
-const pressMaterial = (cdp, label) => pressElement(cdp, radioByLabel('Paper material', label), `the "${label}" material`)
-const pressEdge = (cdp, label) => pressElement(cdp, radioByLabel('Paper edge', label), `the "${label}" edge`)
-const pressDetail = (cdp, label) => pressElement(cdp, detailByLabel(label), `the "${label}" detail`)
+const pressQuill = (cdp) => pressElement(cdp, QUILL_BUTTON, 'the quill "Writing settings" button')
+const pressMaterial = (cdp, label) => pressElement(cdp, materialByLabel(label), `the "${label}" material`)
 const pressOutside = async (cdp) => pressPoint(cdp, await outsidePoint(cdp))
 
-/**
- * Drive the note's own popover to a full appearance and leave the panel closed, so the paper
- * layer is painted from the note's *local preview*.
- *
- * Since Phase 7D3 the material is the only paper axis a note persists: the edge and the five
- * details preview on screen but are never written to the note, so the only way to paint them
- * is through the real controls a user presses. A material and an edge are radios, so pressing
- * one always selects it; a detail switch is read first and only pressed when it differs.
- *
- * The legacy `curled` edge is deliberately not expressible here: the picker never offers it, so
- * a note that still stores it is covered by the legacy section, which seeds the value on disk
- * before the app is launched.
- */
-async function setPreview(cdp, { material, edge = 'straight', details = {} }) {
-  if (!(await uiState(cdp)).panel) await pressButton(cdp)
-  await pressMaterial(cdp, MATERIAL_LABELS[material])
-  if (!EDGE_LABELS[edge]) throw new Error(`the picker offers no "${edge}" edge`)
-  await pressEdge(cdp, EDGE_LABELS[edge])
-  let panel = (await uiState(cdp)).panel
-  for (const id of DETAILS) {
-    const wanted = details[id] === true
-    const current = panel?.details.find((detail) => detail.name === DETAIL_LABELS[id])?.pressed === 'true'
-    if (wanted !== current) {
-      await pressDetail(cdp, DETAIL_LABELS[id])
-      panel = (await uiState(cdp)).panel
-    }
-  }
+/** Open the quill palette the way a user does - a real press on its button - if it is not open. */
+async function openPalette(cdp) {
+  if (await cdp.evaluate(PALETTE_PRESENT)) return
+  await pressQuill(cdp)
+  await sleep(160)
+}
+
+/** Close the quill palette with a real Escape press, if it is open. */
+async function closePalette(cdp) {
+  if (!(await cdp.evaluate(PALETTE_PRESENT))) return
   await pressEscape(cdp)
-  await sleep(150)
 }
 
 async function pressKey(cdp, key, code, vk) {
@@ -684,7 +686,7 @@ async function sectionIpc(app, { log, check }, created) {
     /^paper-(material|edge|detail)--/.test(token)
   )
   check(
-    'the reopened note renders exactly the stored material (the edge and details fall back to their defaults)',
+    'the reopened note renders exactly the stored material (the edge falls back to its default)',
     JSON.stringify(paperTokens) ===
       JSON.stringify(['paper-edge--straight', 'paper-material--weathered-parchment']),
     renderedTokens
@@ -826,87 +828,8 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   )
 
   log('')
-  log('--- the edge and the detail classes are legacy vocabulary: they paint nothing ---')
-  // The edge is no longer persisted, so it is driven by the note's own popover: the preview
-  // stays on screen after the panel closes, and only the material is written behind it. Its
-  // class still reaches the element, but the corrected rendering gives it no rule, so the
-  // painted surface must be identical to the straight-edge default.
-  const straightSurface = surface(base)
-  for (const edge of EDGE_CHOICES) {
-    await setPreview(live.cdp, { material: 'aged-parchment', edge })
-    const info = await paperInfo(live.cdp)
-    check(`the ${edge} edge still reaches its class`, info.className.includes(`paper-edge--${edge}`), info.className)
-    check(
-      `the ${edge} edge has no influence on rendering`,
-      surface(info) === straightSurface,
-      `${surface(info)} vs ${straightSurface}`
-    )
-  }
-
-  // The curl detail rides beside any edge and is independent of the edge choice. (The legacy
-  // `curled` edge - the only edge that is not offered - is covered by Section 4.)
-  await setPreview(live.cdp, { material: 'aged-parchment', edge: 'straight', details: { curl: true } })
-  const curlOnly = await paperInfo(live.cdp)
-  check(
-    'the curl detail still reaches its class with a straight edge, and paints nothing',
-    curlOnly.className.includes('paper-edge--straight') &&
-      curlOnly.className.includes('paper-detail--curl') &&
-      surface(curlOnly) === straightSurface,
-    `${curlOnly.className} -> ${surface(curlOnly)}`
-  )
-
-  await setPreview(live.cdp, { material: 'aged-parchment', edge: 'torn', details: { curl: true } })
-  const curlOnTorn = await paperInfo(live.cdp)
-  check(
-    'a torn edge and the curl detail still compose their classes, painting nothing',
-    curlOnTorn.className.includes('paper-edge--torn') &&
-      curlOnTorn.className.includes('paper-detail--curl') &&
-      surface(curlOnTorn) === straightSurface,
-    `${curlOnTorn.className}`
-  )
-
-  log('')
-  log('--- the five details still reach their classes, and change nothing ---')
-  for (const detail of DETAILS) {
-    await setPreview(live.cdp, {
-      material: 'aged-parchment',
-      edge: 'straight',
-      details: { [detail]: true }
-    })
-    const info = await paperInfo(live.cdp)
-    const on = (info.className.match(/paper-detail--[a-z]+/g) ?? []).join(',')
-    check(
-      `only the ${detail} detail is switched on`,
-      on === `paper-detail--${detail}`,
-      `details on: ${on || '(none)'}`
-    )
-    check(
-      `the ${detail} detail has no influence on rendering`,
-      surface(info) === straightSurface,
-      surface(info)
-    )
-  }
-
-  await setPreview(live.cdp, {
-    material: 'aged-parchment',
-    edge: 'straight',
-    details: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
-  })
-  const allDetails = await paperInfo(live.cdp)
-  check(
-    'all five details can be on at once, still painting the one sheet',
-    (allDetails.className.match(/paper-detail--[a-z]+/g) ?? []).length === 5 &&
-      surface(allDetails) === straightSurface,
-    allDetails.className
-  )
-
-  log('')
   log('--- the decorative layer never intercepts input ---')
-  await setPreview(live.cdp, {
-    material: 'handmade-paper',
-    edge: 'torn',
-    details: { texture: true, fibres: true, ageing: true, depth: true, curl: true }
-  })
+  // The four-material loop above left the note on the handmade-paper sheet.
   const busy = await paperInfo(live.cdp)
   check('the paper layer is pointer-events: none', busy.pointerEvents === 'none', busy.pointerEvents)
   const scan = await elementFromPointScan(live.cdp)
@@ -944,17 +867,8 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   )
 
   const toolbarPresent = await live.cdp.evaluate(`!!document.querySelector('.note__body .format-toolbar')`)
-  check('the formatting toolbar is still in the note body', toolbarPresent === true)
+  check('the basic formatting toolbar is still in the note body', toolbarPresent === true)
 
-  // `setPreview()` above reached the paper button with a real press, and because the bar
-  // wraps and scrolls (a 320px note needs several rows), scrolling the last row into view
-  // leaves the first row - and the Bold button with it - scrolled out of the bar. Bring it
-  // back into view the way a user would, so this check proves the paper layer does not block
-  // the toolbar rather than merely that the bar happens to be scrolled elsewhere.
-  await live.cdp.evaluate(`(() => {
-    const el = document.querySelector('button[aria-label="Bold"]')
-    if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  })()`)
   const boldBefore = await live.cdp.evaluate(
     `document.querySelector('button[aria-label="Bold"]')?.getAttribute('aria-pressed')`
   )
@@ -1065,40 +979,40 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
   )
 }
 
-/* ---------------------------------------------------------- section 3: popover */
+/* ------------------------------------------------------- section 3: quill palette */
 
-/** Section 3 - the appearance popover (Phase 6C5). */
+/** Section 3 - the quill writing-settings palette (Phase 7D5). */
 async function sectionPopover(app, { log, check }, created, notesDir) {
   log('')
-  log('=== Section 3: the paper-appearance popover ===')
+  log('=== Section 3: the quill writing-settings palette ===')
   const meta = await app.createNote()
   created.push(meta.id)
   const noteId = meta.id
   await sleep(1200)
   const live = await app.openNoteWindow(noteId)
 
-  /* ------------------------------------------------------------ 1. toolbar button */
-  log('--- the paper-appearance toolbar button ---')
+  /* --------------------------------------------------------- 1. the quill button */
+  log('--- the quill button in the note heading ---')
   let ui = await uiState(live.cdp)
   check('a note window is up with an editor', ui.hasEditor === true)
   check(
-    'the toolbar carries a paper-appearance button',
+    'the heading carries a writing-settings button',
     !!ui.button,
     ui.button ? `aria-label=${q(ui.button.label)}` : 'missing'
   )
   check(
-    'the button uses the specified glyph (U+2767)',
+    'the button uses the quill glyph (U+2767)',
     ui.button?.glyph === '\u2767',
     `glyph = ${JSON.stringify(ui.button?.glyph)}`
   )
   check(
-    'the button has the accessible name "Paper appearance"',
-    ui.button?.label === 'Paper appearance',
+    'the button has the accessible name "Writing settings"',
+    ui.button?.label === 'Writing settings',
     ui.button?.label
   )
   check(
     'the button carries a tooltip that identifies it',
-    typeof ui.button?.title === 'string' && /paper/i.test(ui.button.title),
+    typeof ui.button?.title === 'string' && /writing settings/i.test(ui.button.title),
     ui.button?.title
   )
   check(
@@ -1107,74 +1021,91 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     `haspopup=${ui.button?.hasPopup} expanded=${ui.button?.expanded}`
   )
   check(
-    'the button matches the size of the existing toolbar buttons',
-    !!ui.button && !!ui.boldSize &&
-      Math.abs(ui.button.size.width - ui.boldSize.width) <= 1 &&
-      Math.abs(ui.button.size.height - ui.boldSize.height) <= 1,
-    `paper=${JSON.stringify(ui.button?.size)} bold=${JSON.stringify(ui.boldSize)}`
+    'the button matches the size of the other heading buttons',
+    !!ui.button &&
+      !!ui.actionSize &&
+      Math.abs(ui.button.size.width - ui.actionSize.width) <= 1 &&
+      Math.abs(ui.button.size.height - ui.actionSize.height) <= 1,
+    `quill=${JSON.stringify(ui.button?.size)} action=${JSON.stringify(ui.actionSize)}`
   )
   check(
-    'every pre-existing formatting control is still present',
-    Object.values(ui.existingControls).every(Boolean),
-    JSON.stringify(ui.existingControls)
+    'every basic formatting control is still present on the always-visible bar',
+    Object.values(ui.basicControls).every(Boolean),
+    JSON.stringify(ui.basicControls)
   )
   check(
-    'the paper control is appended last, so no existing control changed place',
-    ui.toolbar?.paperGroupIsLast === true,
-    JSON.stringify(ui.toolbar?.childLabels)
+    'no secondary control is on the bar while the palette is closed',
+    Object.values(ui.paletteControls).every((present) => present === false),
+    JSON.stringify(ui.paletteControls)
   )
   check(
-    'the bar still wraps and scrolls rather than overflowing (its designed behaviour)',
-    ui.toolbar?.overflowY === 'auto' && ui.toolbar.scrollHeight >= ui.toolbar.clientHeight,
-    `overflowY=${ui.toolbar?.overflowY} clientHeight=${ui.toolbar?.clientHeight} scrollHeight=${ui.toolbar?.scrollHeight}`
+    'no paper-edge control exists anywhere in the interface',
+    ui.edgeControls === 0,
+    `${ui.edgeControls} found`
   )
-  check('the popover is not rendered until it is asked for', ui.panel === null)
+  check(
+    'no paper-detail control exists anywhere in the interface',
+    ui.detailControls === 0,
+    `${ui.detailControls} found`
+  )
+  check(
+    'the basic bar keeps its own scroll behaviour',
+    ui.toolbar?.overflowY === 'auto',
+    `overflowY=${ui.toolbar?.overflowY}`
+  )
+  check('the palette is not rendered until it is asked for', ui.panel === null)
 
-  /* -------------------------------------------------------------- 2. open / close */
+  /* ------------------------------------------------------------ 2. open / close */
   log('')
-  log('--- opening and closing the panel ---')
-  const firstPress = await pressButton(live.cdp)
-  log(
-    `         the button is reached the way a user reaches it - the bar scrolled from ${firstPress.barScroll.before} to ${firstPress.barScroll.after}`
-  )
+  log('--- opening and closing the palette ---')
+  await pressQuill(live.cdp)
   ui = await uiState(live.cdp)
-  check('pressing the button opens the panel', !!ui.panel, ui.panel ? 'paper-popover present' : 'missing')
-  check('the panel is a labelled dialog', ui.panel?.role === 'dialog' && ui.panel?.label === 'Paper appearance', `${ui.panel?.role} / ${ui.panel?.label}`)
+  check('pressing the quill opens the palette', !!ui.panel, ui.panel ? 'quill-palette present' : 'missing')
+  check(
+    'the palette is a labelled dialog',
+    ui.panel?.role === 'dialog' && ui.panel?.label === 'Writing settings',
+    `${ui.panel?.role} / ${ui.panel?.label}`
+  )
+  check(
+    'the palette shows its three sections in order',
+    JSON.stringify(ui.panel?.headingTexts) === JSON.stringify(['Ink', 'Illuminated initials', 'Paper material']),
+    JSON.stringify(ui.panel?.headingTexts)
+  )
   check('the button reports itself expanded while open', ui.button?.expanded === 'true', ui.button?.expanded)
   check('the button shows its active state while open', ui.button?.active === true)
 
   await pressMaterial(live.cdp, 'Vellum')
   ui = await uiState(live.cdp)
-  check('a press on a control inside the panel does not close it', !!ui.panel)
+  check('a press on a control inside the palette does not close it', !!ui.panel)
   check('that press selected the material it landed on', ui.panel?.materials.find((m) => m.name === 'Vellum')?.checked === 'true')
 
   await pressEscape(live.cdp)
   ui = await uiState(live.cdp)
-  check('Escape closes the panel', ui.panel === null)
+  check('Escape closes the palette', ui.panel === null)
   check('the button reports itself collapsed again', ui.button?.expanded === 'false', ui.button?.expanded)
-  check('closing the panel did not close the note', (await app.noteWindows()).some((w) => w.id === noteId))
+  check('closing the palette did not close the note', (await app.noteWindows()).some((w) => w.id === noteId))
 
-  await pressButton(live.cdp)
+  await pressQuill(live.cdp)
   ui = await uiState(live.cdp)
-  check('the button re-opens the panel', !!ui.panel)
+  check('the quill re-opens the palette', !!ui.panel)
   const outside = await outsidePoint(live.cdp)
-  check('the outside press point really is outside the panel', outside?.note === true && outside?.inPanel === false, JSON.stringify(outside))
+  check('the outside press point really is outside the palette', outside?.note === true && outside?.inPanel === false, JSON.stringify(outside))
   await pressOutside(live.cdp)
   ui = await uiState(live.cdp)
-  check('a press outside the panel closes it', ui.panel === null)
+  check('a press outside the palette closes it', ui.panel === null)
   check('the note is still open after an outside press', (await app.noteWindows()).some((w) => w.id === noteId))
 
-  await pressButton(live.cdp)
-  await pressButton(live.cdp)
+  await pressQuill(live.cdp)
+  await pressQuill(live.cdp)
   ui = await uiState(live.cdp)
-  check('pressing the button a second time closes the panel', ui.panel === null)
+  check('pressing the quill a second time closes the palette', ui.panel === null)
 
   /* --------------------------------------------------------- 3. the material grid */
   log('')
   log('--- the material selector ---')
   // Back to the default so the selector starts from a known state.
   const liveNote = await app.applyAppearance(noteId, 'aged-parchment')
-  await pressButton(liveNote.cdp)
+  await openPalette(liveNote.cdp)
   ui = await uiState(liveNote.cdp)
   check(
     'the material grid offers the four labelled materials in order',
@@ -1190,16 +1121,13 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     JSON.stringify(ui.panel?.materials.map((m) => `${m.name}:${m.checked}`))
   )
   check(
-    'each material swatch is painted with its own material class',
+    'each material swatch is previewed with its own bundled sheet',
     ['aged-parchment', 'vellum', 'weathered-parchment', 'handmade-paper'].every((id, i) =>
-      (ui.panel?.materials[i]?.swatch ?? '').includes(`paper-material--${id}`)
+      (ui.panel?.materials[i]?.swatch ?? '').includes(id)
     ),
     JSON.stringify(ui.panel?.materials.map((m) => m.swatch))
   )
-  check(
-    'every material choice is keyboard focusable',
-    ui.panel?.materials.every((m) => m.focusable === true)
-  )
+  check('every material choice is keyboard focusable', ui.panel?.materials.every((m) => m.focusable === true))
 
   await pressMaterial(liveNote.cdp, 'Vellum')
   ui = await uiState(liveNote.cdp)
@@ -1234,114 +1162,22 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     ui.paperClass
   )
 
-  /* ------------------------------------------------------------- 4. the edge grid */
-  log('')
-  log('--- the edge selector ---')
-  await pressEdge(liveNote.cdp, 'Torn')
-  ui = await uiState(liveNote.cdp)
-  check(
-    'the edge grid offers the three labelled edges in order, and never Curled',
-    JSON.stringify(ui.panel?.edges.map((e) => e.name)) === JSON.stringify(['Straight', 'Deckled', 'Torn']),
-    JSON.stringify(ui.panel?.edges.map((e) => e.name))
-  )
-  check('each edge choice is an accessible radio', ui.panel?.edges.every((e) => e.role === 'radio'))
-  check('every edge choice is keyboard focusable', ui.panel?.edges.every((e) => e.focusable === true))
-  check('pressing an edge marks it selected', ui.panel?.edges.find((e) => e.name === 'Torn')?.checked === 'true')
-  check(
-    'exactly one edge is selected at a time',
-    ui.panel?.edges.filter((e) => e.checked === 'true').length === 1,
-    JSON.stringify(ui.panel?.edges.map((e) => `${e.name}:${e.checked}`))
-  )
-  check(
-    'changing the edge keeps the material that was already chosen',
-    ui.paperClass === `note__paper ${paperClasses({ material: 'weathered-parchment', edge: 'torn', details: {} })}`,
-    ui.paperClass
-  )
-  check(
-    'selecting an edge never switches the Curled Corners detail on',
-    ui.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
-      !(ui.paperClass ?? '').includes('paper-detail--curl'),
-    `detail=${ui.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${ui.paperClass}`
-  )
-
-  /* --------------------------------------------------------- 5. the five details */
-  log('')
-  log('--- the five independent detail switches ---')
-  await pressEdge(liveNote.cdp, 'Straight')
-  ui = await uiState(liveNote.cdp)
-  check(
-    'the panel offers the five labelled details in order',
-    JSON.stringify(ui.panel?.details.map((d) => d.name)) ===
-      JSON.stringify(['Surface Texture', 'Visible Fibres', 'Ageing and Stains', 'Natural Shadows and Depth', 'Curled Corners']),
-    JSON.stringify(ui.panel?.details.map((d) => d.name))
-  )
-  check('all five details start off', ui.panel?.details.every((d) => d.pressed === 'false' && d.on === false))
-  check('every detail switch is keyboard focusable', ui.panel?.details.every((d) => d.focusable === true))
-
-  const detailIds = ['texture', 'fibres', 'ageing', 'depth', 'curl']
-  for (let i = 0; i < 5; i++) {
-    await pressDetail(liveNote.cdp, ['Surface Texture', 'Visible Fibres', 'Ageing and Stains', 'Natural Shadows and Depth', 'Curled Corners'][i])
-    ui = await uiState(liveNote.cdp)
-    const classes = detailIds.map((id, j) => String(j <= i))
-    check(
-      `turning on "${ui.panel?.details[i].name}" adds exactly its own detail class`,
-      (ui.panel?.details[i].pressed === 'true') === true &&
-        detailIds.every((id, j) => ((ui.paperClass ?? '').includes(`paper-detail--${id}`)) === (j <= i)),
-      `pressed=${JSON.stringify(ui.panel?.details.map((d) => d.pressed))} class=${ui.paperClass} expected=${classes}`
-    )
-  }
-  check(
-    'all five details can be on at once, with the material and edge untouched',
-    ui.paperClass === `note__paper ${paperClasses({ material: 'weathered-parchment', edge: 'straight', details: { texture: true, fibres: true, ageing: true, depth: true, curl: true } })}`,
-    ui.paperClass
-  )
-
-  // Turn one back off and check nothing else moves.
-  await pressDetail(liveNote.cdp, 'Ageing and Stains')
-  ui = await uiState(liveNote.cdp)
-  check(
-    'turning one detail off leaves the other four on',
-    ui.panel?.details.find((d) => d.name === 'Ageing and Stains')?.pressed === 'false' &&
-      ui.panel?.details.filter((d) => d.pressed === 'true').length === 4,
-    JSON.stringify(ui.panel?.details.map((d) => `${d.name}:${d.pressed}`))
-  )
-  check(
-    'changing a detail never resets the material or the edge',
-    (ui.paperClass ?? '').includes('paper-material--weathered-parchment') &&
-      (ui.paperClass ?? '').includes('paper-edge--straight'),
-    ui.paperClass
-  )
-
-  /* ------------------------------------------------- 6. combined preview / preserve */
-  log('')
-  log('--- a combined appearance previews immediately and preserves every other setting ---')
-  await pressMaterial(liveNote.cdp, 'Handmade Paper')
-  ui = await uiState(liveNote.cdp)
-  check(
-    'choosing a material leaves the edge and every detail exactly as they were',
-    (ui.paperClass ?? '').includes('paper-material--handmade-paper') &&
-      ['paper-edge--straight', 'paper-detail--texture', 'paper-detail--fibres', 'paper-detail--depth', 'paper-detail--curl'].every((t) =>
-        (ui.paperClass ?? '').includes(t)
-      ) &&
-      !(ui.paperClass ?? '').includes('paper-detail--ageing'),
-    ui.paperClass
-  )
-
-  /* ---------------------------------------------------------------- 7. persistence */
+  /* --------------------------------------------------------- 4. persistence */
   log('')
   log('--- persistence: only the material is written, through the existing IPC and autosave ---')
+  await pressMaterial(liveNote.cdp, 'Handmade Paper')
   await app.settle()
   const stored = await liveNote.cdp.evaluate(
     `(async () => { const s = await window.noteApi.getState(); return s ? s.note.style : null })()`
   )
   check('the stored style carries the chosen material', stored?.paperMaterial === 'handmade-paper', JSON.stringify(stored))
   check(
-    'the previewed edge is not written to the note (material-only persistence)',
+    'no legacy edge field is written by a material change',
     stored?.paperEdge === undefined,
     JSON.stringify(stored?.paperEdge)
   )
   check(
-    'the previewed details are not written to the note either',
+    'no legacy detail field is written by a material change',
     stored?.paperDetails === undefined,
     JSON.stringify(stored?.paperDetails)
   )
@@ -1356,38 +1192,36 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   )
   check('the schema version is untouched', file?.schemaVersion === 1, `schemaVersion=${file?.schemaVersion}`)
 
-  // Re-open: the note must come back with the material that was persisted. The edge and the
-  // details were only ever previewed, so they fall back to their defaults.
+  // Re-open: the note must come back with the material that was persisted.
   await app.closeNoteWindow(noteId)
   const reopened = await app.openNoteWindow(noteId)
   const reopenedUi = await uiState(reopened.cdp)
   check(
-    're-opening the note restores the persisted material (the edge and details fall back to their defaults)',
+    're-opening the note restores the persisted material',
     reopenedUi.paperClass ===
       `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'straight', details: {} })}`,
     reopenedUi.paperClass
   )
-  await pressButton(reopened.cdp)
+  await openPalette(reopened.cdp)
   const reopenedPanel = await uiState(reopened.cdp)
   check(
-    'the re-opened panel shows the restored material and the default edge and details',
-    reopenedPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper' &&
-      reopenedPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Straight' &&
-      reopenedPanel.panel?.details.every((d) => d.pressed === 'false'),
-    JSON.stringify({
-      material: reopenedPanel.panel?.materials.find((m) => m.checked === 'true')?.name,
-      edge: reopenedPanel.panel?.edges.find((e) => e.checked === 'true')?.name,
-      details: reopenedPanel.panel?.details.map((d) => `${d.name}:${d.pressed}`)
-    })
+    'the re-opened palette shows the restored material selected',
+    reopenedPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper',
+    JSON.stringify(reopenedPanel.panel?.materials.map((m) => `${m.name}:${m.checked}`))
+  )
+  check(
+    'no edge or detail control appeared after re-opening',
+    reopenedPanel.edgeControls === 0 && reopenedPanel.detailControls === 0,
+    `edge=${reopenedPanel.edgeControls} detail=${reopenedPanel.detailControls}`
   )
 
-  /* ------------------------------------------------ 8. rapid successive changes */
+  /* ------------------------------------------------ 5. rapid successive changes */
   log('')
   log('--- rapid successive changes leave the last one in place ---')
   // Three material presses with no pause between them: an earlier reply must never win.
-  await pressElement(reopened.cdp, radioByLabel('Paper material', 'Vellum'), 'the "Vellum" material')
-  await pressElement(reopened.cdp, radioByLabel('Paper material', 'Weathered Parchment'), 'the "Weathered Parchment" material')
-  await pressElement(reopened.cdp, radioByLabel('Paper material', 'Aged Parchment'), 'the "Aged Parchment" material')
+  await pressElement(reopened.cdp, materialByLabel('Vellum'), 'the "Vellum" material')
+  await pressElement(reopened.cdp, materialByLabel('Weathered Parchment'), 'the "Weathered Parchment" material')
+  await pressElement(reopened.cdp, materialByLabel('Aged Parchment'), 'the "Aged Parchment" material')
   await app.settle()
   const rapidUi = await uiState(reopened.cdp)
   const rapidStored = await reopened.cdp.evaluate(
@@ -1405,13 +1239,13 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     `stored material = ${rapidStored}`
   )
   check(
-    'the burst left the note on the default edge and no details (only the material persisted)',
+    'the burst left the note on the plain rectangle (only the material persisted)',
     rapidUi.paperClass ===
       `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'straight', details: {} })}`,
     rapidUi.paperClass
   )
 
-  /* --------------------------------------- 9. a save the renderer can see fail */
+  /* --------------------------------------- 6. a save the renderer can see fail */
   log('')
   log('--- a save the renderer can see fail is reported, not swallowed ---')
   // This stubs the `setPaper` IPC itself so it answers `{ ok: false }` - a failure the renderer
@@ -1439,7 +1273,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     await sleep(400)
     const after = await uiState(reopened.cdp)
     check(
-      'a failed save shows an error in the panel',
+      'a failed save shows an error in the palette',
       after.panel?.error === 'simulated setPaper API failure' && after.panel?.errorRole === 'alert',
       `error=${q(after.panel?.error)} role=${after.panel?.errorRole}`
     )
@@ -1457,7 +1291,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     log('         cannot be simulated end-to-end here; this check is not counted.')
   }
 
-  /* ------------------------------------------------------ 10. no leakage between notes */
+  /* ------------------------------------------------------ 7. no leakage between notes */
   log('')
   log('--- appearance state does not leak between notes ---')
   await app.applyAppearance(noteId, 'handmade-paper')
@@ -1482,24 +1316,18 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
       `note__paper ${paperClasses({ material: 'handmade-paper', edge: 'straight', details: {} })}`,
     firstUi.paperClass
   )
-  const firstPanel = await (async () => {
-    await pressButton(firstAgain.cdp)
-    return uiState(firstAgain.cdp)
-  })()
+  await openPalette(firstAgain.cdp)
+  const firstPanel = await uiState(firstAgain.cdp)
   check(
-    "the first note's panel shows the first note's material",
-    firstPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper' &&
-      firstPanel.panel?.edges.find((e) => e.checked === 'true')?.name === 'Straight',
-    JSON.stringify({
-      material: firstPanel.panel?.materials.find((m) => m.checked === 'true')?.name,
-      edge: firstPanel.panel?.edges.find((e) => e.checked === 'true')?.name
-    })
+    "the first note's palette shows the first note's material",
+    firstPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Handmade Paper',
+    JSON.stringify(firstPanel.panel?.materials.map((m) => `${m.name}:${m.checked}`))
   )
   await app.closeNoteWindow(second.id)
 
-  /* ---------------------------------------------------- 11. layout at the minimum size */
+  /* ---------------------------------------------------- 8. layout at the minimum size */
   log('')
-  log('--- the panel stays inside `.note` at the 180x140 minimum, scrolls, and leaves the grips usable ---')
+  log('--- the palette stays inside `.note` at the 180x140 minimum, scrolls, and leaves the grips usable ---')
   const small = (await app.noteWindows()).find((w) => w.id === noteId)
   await small.cdp.evaluate(
     `(async () => { window.noteApi.resizeStart('se'); window.noteApi.resizeMove('se', -4000, -4000); window.noteApi.resizeEnd(); return true })()`
@@ -1511,57 +1339,72 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     smallUi.viewport.width <= 184 && smallUi.viewport.height <= 144,
     `${smallUi.viewport.width}x${smallUi.viewport.height}`
   )
-  check('the panel is open at the minimum size', !!smallUi.panel)
-  // `note.css` positions the panel with CSS anchor positioning - `top: anchor(--paper-toolbar
-  // bottom, 8px)` - so its top edge should meet the format toolbar's real bottom, not a
-  // hard-coded offset.
+  check('the palette is open at the minimum size', !!smallUi.panel)
+  // `note.css` positions the palette with CSS anchor positioning - `top: anchor(--quill bottom,
+  // 34px)` - so its top edge meets the quill button's real bottom (or the fallback offset on an
+  // engine without anchor positioning).
   check(
-    'the panel is anchored to the bottom of the format toolbar',
-    smallUi.toolbar !== null && Math.abs(smallUi.panel.top - smallUi.toolbar.rect.bottom) <= 1,
-    `panel.top=${smallUi.panel.top} toolbar.bottom=${smallUi.toolbar?.rect.bottom}`
+    'the palette opens directly below the quill button',
+    !!smallUi.button && !!smallUi.panel &&
+      smallUi.panel.top >= smallUi.button.rect.bottom - 2 &&
+      smallUi.panel.top <= smallUi.button.rect.bottom + 12,
+    `panel.top=${smallUi.panel?.top} quill.bottom=${smallUi.button?.rect.bottom}`
   )
   check(
-    'the panel stays within the note horizontally',
+    'the palette stays within the note horizontally',
     smallUi.panel.left >= smallUi.note.left - 0.5 && smallUi.panel.right <= smallUi.note.right + 0.5,
     `panel=${smallUi.panel.left}..${smallUi.panel.right} note=${smallUi.note.left}..${smallUi.note.right}`
   )
   check(
-    'the panel stays inside the transparent window (bar its documented sub-2px bottom overflow at the minimum size)',
+    'the palette stays inside the transparent window',
     smallUi.panel.left >= 0 &&
       smallUi.panel.top >= 0 &&
       smallUi.panel.right <= smallUi.viewport.width + 0.5 &&
-      smallUi.panel.bottom <= smallUi.viewport.height + 2,
+      smallUi.panel.bottom <= smallUi.viewport.height + 0.5,
     `panel=${JSON.stringify({ left: smallUi.panel.left, top: smallUi.panel.top, right: smallUi.panel.right, bottom: smallUi.panel.bottom })} viewport=${JSON.stringify(smallUi.viewport)}`
   )
   check(
-    'the panel scrolls internally when its contents do not fit',
+    'the palette scrolls internally when its contents do not fit',
     smallUi.panel.overflowY === 'auto' && smallUi.panel.scrollHeight > smallUi.panel.clientHeight,
     `overflowY=${smallUi.panel.overflowY} scrollHeight=${smallUi.panel.scrollHeight} clientHeight=${smallUi.panel.clientHeight}`
   )
   check(
-    'the panel sits above the resize grips',
-    Number(smallUi.panel.zIndex) > Math.max(...smallUi.grips.map((g) => Number(g.zIndex)))
+    'the palette sits above the resize grips',
+    Number(smallUi.panel.zIndex) > Math.max(...smallUi.grips.map((g) => Number(g.zIndex))),
+    `panel z=${smallUi.panel.zIndex} grips=${JSON.stringify(smallUi.grips.map((g) => g.zIndex))}`
+  )
+
+  // The palette sits above the grips, so the inset - not the stacking order - has to keep the
+  // grips grabbable. Every point of every grip is hit-tested at the tightest note size, where the
+  // palette is largest relative to the note and so most likely to stand on a corner grip.
+  const reach = await gripsReachability(small.cdp)
+  check(
+    'all eight resize grips exist while the palette is open',
+    reach.length === 8,
+    JSON.stringify(reach.map((g) => g.cls))
   )
   check(
-    'the panel still offers every control at the minimum size',
-    smallUi.panel.tabbableControls === 12,
-    `buttons=${smallUi.panel.tabbableControls}`
+    'every resize grip stays reachable while the palette is open (no part of a grip resolves to the palette)',
+    reach.length === 8 && reach.every((g) => g.reachable),
+    JSON.stringify(
+      reach.map((g) => ({
+        cls: g.cls,
+        samples: g.samples,
+        onGrip: g.onGrip,
+        onPanel: g.onPanel,
+        other: g.otherBlocked,
+        overlapsPanel: g.overlapsPanel
+      }))
+    )
   )
-  // Recorded limitation rather than a silent pass. At the 180x140 minimum the format toolbar
-  // fills the note body, so the anchored panel has only ~17px of height and its bottom edge
-  // lands a little below the window. With the corrected rendering the note now fills the window
-  // (the paper has to reach every boundary, so the stage padding and the note border are gone),
-  // which pushes that overflow from ~0.67px to ~1.3px; the panel scrolls internally and covers
-  // the south resize grip as before. This is the same pre-existing panel-vs-minimum-size
-  // limitation the phase-6C5 harness recorded - owned by the paper-redesign phase, not by this
-  // cleanup. The two assertions that phase-6C5 harness made here ("the panel stays entirely
-  // inside `.note`" and "the resize grips are still reachable") are recorded, not counted.
-  log('  [NOTE] at the 180x140 minimum the panel overflows the window by ~1.3px and covers the')
-  log('         south resize grip - a pre-existing baseline limitation, widened slightly because')
-  log('         the paper now fills the window; not counted as a failure here.')
+  check(
+    'the palette still offers every control at the minimum size',
+    smallUi.panel.tabbableControls >= 14 && smallUi.panel.materials.length === 4,
+    `controls=${smallUi.panel.tabbableControls} materials=${smallUi.panel.materials.length}`
+  )
   await pressEscape(small.cdp)
   const smallClosed = await uiState(small.cdp)
-  check('the panel closes cleanly at the minimum size', smallClosed.panel === null)
+  check('the palette closes cleanly at the minimum size', smallClosed.panel === null)
 
   // Restore a comfortable size for the last group.
   await small.cdp.evaluate(
@@ -1569,7 +1412,7 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
   )
   await app.settle()
 
-  /* -------------------------------------------------------------- 12. regression */
+  /* -------------------------------------------------------------- 9. regression */
   log('')
   log('--- the editor, the drag surface and the formatting controls still work ---')
   const focusOk = await small.cdp.evaluate(`(() => {
@@ -1666,11 +1509,6 @@ async function sectionPopover(app, { log, check }, created, notesDir) {
     /"attached":true/.test(attachment) && /"interactive":true/.test(attachment),
     attachment
   )
-
-  /* ------------------------------------------------------ 13. the legacy curled edge */
-  // The legacy `curled` edge cannot be seeded through any IPC, library or development API, and
-  // the app reads its notes once at startup - so it is covered by Section 4, which writes the
-  // note straight into the notes folder before the app is launched. See `sectionLegacy`.
 }
 
 /* ---------------------------------------------------- section 4: legacy paper fields */
@@ -1705,7 +1543,7 @@ function legacyNote(id, style) {
 }
 
 /**
- * Section 4 - the legacy paper fields (Phase 7D3).
+ * Section 4 - the legacy paper fields (Phase 7D3, kept through 7D5).
  *
  * Two notes are written straight into the notes folder *before* the app is launched, in the
  * exact shape an earlier phase would have stored them: one carries a legacy `paperEdge`, all
@@ -1713,8 +1551,9 @@ function legacyNote(id, style) {
  * edge. The application reads them once at startup, so every claim below is made against a note
  * the app really loaded from disk - not against a value it merely echoed back.
  *
- * A material change must leave those legacy fields exactly as they were, while the legacy
- * `curled` edge keeps rendering and keeps reading as Straight in the picker.
+ * A material change must leave those legacy fields exactly as they were. The legacy classes
+ * still reach the paper layer (they are bytes in the file), but they paint nothing: the note is
+ * a clean rectangle painted by the material alone.
  */
 async function sectionLegacy(app, { log, check }, notesDir) {
   log('')
@@ -1728,15 +1567,39 @@ async function sectionLegacy(app, { log, check }, notesDir) {
       `note__paper ${paperClasses({ material: 'aged-parchment', edge: 'torn', details: LEGACY_STYLE.paperDetails })}`,
     started.paperClass
   )
+  // The legacy classes reach the element, but they contribute no paint: the surface is the plain
+  // aged-parchment rectangle - the material's own bundled sheet, cover/center/no-repeat, and no
+  // mask, clip path, shadow, border or radius.
+  const legacyPaint = await paperInfo(legacy.cdp)
+  check(
+    'the legacy edge and detail classes paint nothing: the paper stays a plain rectangle',
+    /^url\(/.test(legacyPaint?.backgroundImage ?? '') &&
+      legacyPaint.backgroundImage.includes('aged-parchment') &&
+      legacyPaint.backgroundSize === 'cover' &&
+      legacyPaint.backgroundRepeat === 'no-repeat' &&
+      legacyPaint.maskImage === 'none' &&
+      legacyPaint.clipPath === 'none' &&
+      legacyPaint.boxShadow === 'none' &&
+      legacyPaint.borderTopLeftRadius === '0px',
+    `image=${legacyPaint?.backgroundImage} mask=${legacyPaint?.maskImage} clip=${legacyPaint?.clipPath}`
+  )
 
-  // Change the material through the real IPC boundary. Only the material is written.
-  const result = await legacy.cdp.evaluate(`window.noteApi.setPaper('vellum')`)
+  // Change the material through the real UI, exactly as a user would: the palette option runs
+  // `noteApi.setPaper()` over the IPC boundary and repaints the note at once. (A bare
+  // `window.noteApi.setPaper()` call would not repaint it - the main process never echoes a note
+  // state back, so the note only repaints from the local choice the UI handler makes.)
+  await openPalette(legacy.cdp)
+  await pressMaterial(legacy.cdp, 'Vellum')
+  await app.settle()
+
+  const accepted = await legacy.cdp.evaluate(
+    `(async () => { const s = await window.noteApi.getState(); return s.note.style.paperMaterial })()`
+  )
   check(
     'changing the material is accepted',
-    result?.ok === true && result?.paper === 'vellum',
-    JSON.stringify(result)
+    accepted === 'vellum',
+    JSON.stringify(accepted)
   )
-  await app.settle()
 
   const afterMaterial = await readNoteFile(notesDir, LEGACY_ID)
   check(
@@ -1776,10 +1639,16 @@ async function sectionLegacy(app, { log, check }, notesDir) {
       style?.futureFlag === 'keep me',
     styleNow
   )
+  check(
+    'the legacy note still renders its legacy edge class after the material change',
+    ((await uiState(legacy.cdp)).paperClass ?? '').includes('paper-edge--torn') &&
+      ((await uiState(legacy.cdp)).paperClass ?? '').includes('paper-material--vellum'),
+    (await uiState(legacy.cdp)).paperClass
+  )
   await app.closeNoteWindow(LEGACY_ID)
 
   log('')
-  log('--- a legacy curled edge renders, reads as Straight, and is never rewritten ---')
+  log('--- a legacy curled edge renders, reads as aged parchment, and is never rewritten ---')
   const curled = await app.openNoteWindow(LEGACY_CURLED_ID)
   const curledStart = await uiState(curled.cdp)
   check(
@@ -1793,26 +1662,26 @@ async function sectionLegacy(app, { log, check }, notesDir) {
     !(curledStart.paperClass ?? '').includes('paper-detail--curl'),
     curledStart.paperClass
   )
+  check(
+    'no edge control exists in the palette for the legacy curled note',
+    curledStart.edgeControls === 0 && curledStart.detailControls === 0,
+    `edge=${curledStart.edgeControls} detail=${curledStart.detailControls}`
+  )
 
-  await pressButton(curled.cdp)
+  await openPalette(curled.cdp)
   const curledPanel = await uiState(curled.cdp)
   check(
-    'the picker does not offer Curled as an edge at all',
-    curledPanel.panel?.edges.length === 3 &&
-      !(curledPanel.panel?.edges ?? []).some((e) => e.name === 'Curled'),
-    JSON.stringify(curledPanel.panel?.edges.map((e) => e.name))
+    'the palette still offers exactly the four materials and nothing else',
+    JSON.stringify(curledPanel.panel?.materials.map((m) => m.name)) ===
+      JSON.stringify(['Aged Parchment', 'Vellum', 'Weathered Parchment', 'Handmade Paper']) &&
+      curledPanel.edgeControls === 0 &&
+      curledPanel.detailControls === 0,
+    JSON.stringify(curledPanel.panel?.materials.map((m) => m.name))
   )
   check(
-    'the picker reads the legacy curled edge as Straight selected',
-    curledPanel.panel?.edges.find((e) => e.name === 'Straight')?.checked === 'true' &&
-      curledPanel.panel?.edges.filter((e) => e.checked === 'true').length === 1,
-    JSON.stringify(curledPanel.panel?.edges.map((e) => `${e.name}:${e.checked}`))
-  )
-  check(
-    'reading it as Straight did not turn the Curled Corners detail on',
-    curledPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed === 'false' &&
-      !(curledPanel.paperClass ?? '').includes('paper-detail--curl'),
-    `detail=${curledPanel.panel?.details.find((d) => d.name === 'Curled Corners')?.pressed} class=${curledPanel.paperClass}`
+    'the palette shows the stored material selected',
+    curledPanel.panel?.materials.find((m) => m.checked === 'true')?.name === 'Aged Parchment',
+    JSON.stringify(curledPanel.panel?.materials.map((m) => `${m.name}:${m.checked}`))
   )
 
   // Changing the material must preserve the stored legacy value.
@@ -1828,38 +1697,16 @@ async function sectionLegacy(app, { log, check }, notesDir) {
       material: curledAfterMaterial?.style?.paperMaterial
     })
   )
-
-  // Toggling a detail previews locally but never rewrites the stored legacy edge or details.
-  await pressDetail(curled.cdp, 'Visible Fibres')
-  await app.settle()
-  const curledAfterDetail = await readNoteFile(notesDir, LEGACY_CURLED_ID)
   check(
-    'toggling a detail never rewrites the stored legacy edge or its details',
-    curledAfterDetail?.style?.paperEdge === 'curled' &&
-      JSON.stringify(curledAfterDetail?.style?.paperDetails) ===
-        JSON.stringify(LEGACY_CURLED_STYLE.paperDetails),
-    JSON.stringify({
-      edge: curledAfterDetail?.style?.paperEdge,
-      details: curledAfterDetail?.style?.paperDetails
-    })
+    'the legacy curled edge class is still on the element after the material change',
+    ((await uiState(curled.cdp)).paperClass ?? '').includes('paper-edge--curled'),
+    (await uiState(curled.cdp)).paperClass
   )
-
-  // Choosing a real edge previews it, but the material-only path never rewrites the stored
-  // legacy value: `style.paperEdge` stays exactly as the seed wrote it.
-  await pressEdge(curled.cdp, 'Deckled')
-  const curledAfterEdgeUi = await uiState(curled.cdp)
   check(
-    'choosing a real edge previews it without rewriting the stored legacy value',
-    (curledAfterEdgeUi.paperClass ?? '').includes('paper-edge--deckled') &&
-      curledAfterEdgeUi.panel?.edges.find((e) => e.checked === 'true')?.name === 'Deckled',
-    `edge=${curledAfterEdgeUi.panel?.edges.find((e) => e.checked === 'true')?.name} class=${curledAfterEdgeUi.paperClass}`
-  )
-  await app.settle()
-  const curledAfterEdge = await readNoteFile(notesDir, LEGACY_CURLED_ID)
-  check(
-    'the legacy curled value is still on disk after an explicit edge choice (only the material is ever written)',
-    curledAfterEdge?.style?.paperEdge === 'curled',
-    JSON.stringify(curledAfterEdge?.style?.paperEdge)
+    'the material-only write never rewrote the legacy details either',
+    JSON.stringify(curledAfterMaterial?.style?.paperDetails) ===
+      JSON.stringify(LEGACY_CURLED_STYLE.paperDetails),
+    JSON.stringify(curledAfterMaterial?.style?.paperDetails)
   )
   await app.closeNoteWindow(LEGACY_CURLED_ID)
 }
@@ -1869,7 +1716,7 @@ async function sectionLegacy(app, { log, check }, notesDir) {
 async function main() {
   const report = createReport()
   const { log, check, error, summary } = report
-  log('Medieval Sticky Notes - paper-appearance integration harness (IPC, rendering, popover, legacy fields)')
+  log('Medieval Sticky Notes - paper-appearance integration harness (IPC, rendering, quill palette, legacy fields)')
   log(`date:        ${new Date().toISOString()}`)
   log(`platform:    ${os.type()} ${os.release()}`)
   log(`node:        ${process.version}`)

@@ -1,3 +1,4 @@
+import type { Editor } from '@tiptap/react'
 import {
   useCallback,
   useEffect,
@@ -24,7 +25,7 @@ import {
   settlePaperSave,
   type PaperSaveState
 } from '../paperAppearance'
-import { PaperAppearancePopover } from './PaperAppearancePopover'
+import { QuillPalette } from './QuillPalette'
 
 /**
  * A single frameless parchment note.
@@ -60,13 +61,20 @@ export default function NoteWindow() {
    * The paper appearance the user has just chosen. The main process stores the material and
    * deliberately never pushes a note state back (see `setNotePaper`), so without a local copy
    * a change would not show until the note was closed and reopened. It previews the choice
-   * immediately - the material, and (until Phase 7D6) the edge and details the popover still
-   * offers locally; a save the renderer can see fail - an IPC rejection or `{ ok: false }` - puts
-   * the material back to the last one the main process *accepted* (`paperSaved` below).
+   * immediately; a save the renderer can see fail - an IPC rejection or `{ ok: false }` - puts
+   * the material back to the last one the main process *accepted* (`paperSaved` below). Only
+   * the material can be chosen any more (Phase 7D5); the appearance still carries the note's
+   * legacy edge and details through untouched, so the paper layer keeps its stored classes.
    */
   const [paperChoice, setPaperChoice] = useState<PaperAppearance | null>(null)
-  /** Whether the paper-appearance panel is showing. */
-  const [paperOpen, setPaperOpen] = useState(false)
+  /** Whether the quill dropdown (the writing-settings palette) is showing. */
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  /**
+   * The editor instance, handed up by `NoteEditor`, so the quill dropdown's selection-ink
+   * controls can drive it. The dropdown is a child of `.note` - not of the editor's body - so
+   * the instance has to travel up here.
+   */
+  const [editor, setEditor] = useState<Editor | null>(null)
   /** The problem the last paper save reported, if it failed. */
   const [paperError, setPaperError] = useState<string | null>(null)
   /**
@@ -117,13 +125,14 @@ export default function NoteWindow() {
     paperSaved.current = paperSaveState(paperFromStyle(state.note.style).material)
   }, [state])
 
-  // The panel closes on a press outside it, or on Escape. It is a child of `.note` and its
-  // controls (and the toolbar button that opens it) keep their own pointer-downs to
-  // themselves, so a press that reaches the document is by definition outside the panel.
-  // Closing the panel only hides the panel - the note itself is untouched.
+  // The quill dropdown closes on a press outside it, or on Escape. It is a child of `.note`
+  // and its controls (and the quill button that opens it) keep their own pointer-downs to
+  // themselves, so a press that reaches the document is by definition outside the palette.
+  // Closing the palette only hides the palette - the note itself is untouched, so it stays
+  // editable throughout.
   useEffect(() => {
-    if (!paperOpen) return
-    const close = (): void => setPaperOpen(false)
+    if (!paletteOpen) return
+    const close = (): void => setPaletteOpen(false)
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') close()
     }
@@ -133,7 +142,7 @@ export default function NoteWindow() {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [paperOpen])
+  }, [paletteOpen])
 
   // --- dragging (the heading only) -------------------------------------------
   // The heading owns these handlers and nothing else does. A pointer-down on the text or
@@ -236,6 +245,15 @@ export default function NoteWindow() {
   }, [])
 
   /**
+   * Keep the editor instance the editor hands up. The quill dropdown needs it for its
+   * selection-ink controls, but the dropdown is a child of `.note` rather than of the
+   * editor's body, so the instance is parked here.
+   */
+  const handleEditorReady = useCallback((instance: Editor | null) => {
+    setEditor(instance)
+  }, [])
+
+  /**
    * The whole-note ink is kept locally as well as sent: the main process stores it but
    * does not echo a note state back for every edit, so the choice has to survive here.
    */
@@ -259,8 +277,9 @@ export default function NoteWindow() {
    *
    * Since Phase 7D3 the material is the only axis the note persists, so only `next.material` is
    * sent - the main process writes `style.paperMaterial` and leaves the note's legacy edge and
-   * detail fields exactly as they are. The whole appearance is still previewed locally, because the
-   * popover (until Phase 7D6) and the stylesheet still paint the edge and the five details.
+   * detail fields exactly as they are. Only the material can be chosen any more (Phase 7D5), but
+   * the whole appearance is still previewed locally: the one it carries keeps the note's stored
+   * edge and details, which the paper layer still names in its classes (they no longer paint).
    *
    * The save is not awaited before the preview: the note repaints from `paperChoice` on this render,
    * so a change is visible immediately and never needs the note re-opening. The reply is then folded
@@ -285,7 +304,7 @@ export default function NoteWindow() {
       paperSaved.current = outcome.state
       // The save did not reach the main process: put the material back to the last one it accepted -
       // which is the one an earlier successful save left there, not necessarily the one the note
-      // opened with - and say why, so the panel never shows a material the main process is not
+      // opened with - and say why, so the palette never shows a material the main process is not
       // holding.
       if (outcome.error !== null) setPaperError(outcome.error)
       // A reply only ever moves the material: the edge and the details are previewed locally and are
@@ -363,6 +382,23 @@ export default function NoteWindow() {
             }}
           />
           <div className="note__header-actions">
+            {/* The quill: it opens the floating writing-settings palette (ink, illuminated
+                initials, paper material). The dropdown itself is rendered below as a child of
+                `.note`, so this button only toggles it. Its pointer-down is stopped for the
+                same reason the palette's is: the palette closes on any press it can see, so
+                without this the press would close it and the click would open it again. */}
+            <button
+              className={`note__quill${paletteOpen ? ' is-active' : ''}`}
+              type="button"
+              aria-label="Writing settings"
+              aria-expanded={paletteOpen}
+              aria-haspopup="dialog"
+              title="Writing settings - ink, illuminated initials and paper material"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => setPaletteOpen((open) => !open)}
+            >
+              &#10087;
+            </button>
             <button
               className="note__action"
               type="button"
@@ -392,24 +428,29 @@ export default function NoteWindow() {
               doc={state.note.content}
               inkColour={inkChoice ?? inkFromStyle(state.note.style)}
               initials={initialsChoice ?? initialsFromStyle(state.note.style)}
-              paperOpen={paperOpen}
-              onTogglePaper={() => setPaperOpen((open) => !open)}
               onChange={handleContentChange}
-              onInkChange={handleInkChange}
-              onInitialsChange={handleInitialsChange}
+              onEditorReady={handleEditorReady}
             />
           ) : (
             <p className="note__hint">Summoning the parchment...</p>
           )}
         </div>
 
-        {/* A child of `.note`, never of the toolbar: the toolbar sits inside `.note__body`,
-            which clips its overflow, so the panel is bounded by the note's own box instead. */}
-        {paperOpen ? (
-          <PaperAppearancePopover
+        {/* A child of `.note`, never of the editor's body: `.note__body` clips its overflow,
+            so the palette is bounded by the note's own box instead - it can never leave the
+            note, reach past the transparent window, or be cut off. It is anchored below the
+            quill button in the heading (`note.css`) and scrolls internally when a note is too
+            small to show it whole. */}
+        {paletteOpen && state && editor ? (
+          <QuillPalette
+            editor={editor}
+            inkColour={inkChoice ?? inkFromStyle(state.note.style)}
+            initials={initialsChoice ?? initialsFromStyle(state.note.style)}
             appearance={paper}
             error={paperError}
-            onChange={handlePaperChange}
+            onInkChange={handleInkChange}
+            onInitialsChange={handleInitialsChange}
+            onPaperChange={handlePaperChange}
           />
         ) : null}
 

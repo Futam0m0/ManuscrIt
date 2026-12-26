@@ -72,8 +72,15 @@
 
 /* --- formatting bar -------------------------------------------------------- */
 /*
+ * The always-visible basic formatting bar (Phase 7D5): bold, italic, underline,
+ * strikethrough, the two list toggles and the font list. Everything secondary - the inks,
+ * the illuminated initial and the paper material - lives in the quill dropdown
+ * (`.quill-palette` in note.css), which the note window renders as a child of `.note`.
+ *
  * Kept small on purpose: a note can be as narrow as 180px, so the bar wraps rather than
  * overflowing, and every control is addressed by tooltip and accessible name.
+ * It draws no frame of its own - no border, radius or background - so it sits unobtrusively
+ * on the parchment instead of reading as a separate panel; only the buttons are styled.
  * Nothing here is draggable - the heading is the only drag handle.
  */
 
@@ -90,18 +97,11 @@
   flex: 0 1 auto;
   max-height: max(80px, calc(100% - 32px));
   overflow-y: auto;
-  /* The paper-appearance panel opens directly below this bar and needs to know where the
-     bar ends. Naming the bar as an anchor lets `.paper-popover` (in note.css) do that in
-     pure CSS, with no measuring in JavaScript and no dependency to install. */
-  anchor-name: --paper-toolbar;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 3px 4px;
-  border: 1px solid rgba(122, 86, 45, 0.35);
-  border-radius: 3px;
-  background: linear-gradient(rgba(255, 250, 232, 0.55), rgba(243, 232, 205, 0.55));
   font-size: 11px;
   cursor: default;
   user-select: none;
@@ -213,9 +213,10 @@
   line-height: 1;
 }
 
-/* The illuminated-initial group is the widest in the bar, so it wraps among itself rather
- * than running off the edge of a narrow note: every control stays reachable, in keeping
- * with the rule stated above that the bar wraps rather than overflows. */
+/* The illuminated-initial group is the widest control group, so it wraps among itself
+ * rather than running off the edge of a narrow note: every control stays reachable, so the
+ * palette scrolls rather than overflowing. (Since Phase 7D5 this group lives in the quill
+ * dropdown, not the bar.) */
 .format-toolbar__group--initial {
   flex-wrap: wrap;
   row-gap: 3px;

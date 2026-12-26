@@ -111,7 +111,8 @@ body {
 }
 
 .note__action,
-.note__close {
+.note__close,
+.note__quill {
   width: 22px;
   height: 22px;
   line-height: 1;
@@ -128,6 +129,27 @@ body {
   font-weight: 700;
 }
 
+/* The quill: it opens the writing-settings dropdown. Naming it as an anchor lets
+   `.quill-palette` place its top edge directly below the button in pure CSS, with no
+   measuring in JavaScript. */
+.note__quill {
+  font-size: 14px;
+  font-weight: 700;
+  anchor-name: --quill;
+}
+
+.note__quill:hover {
+  background: rgba(120, 84, 40, 0.28);
+  color: #3f2a12;
+}
+
+.note__quill.is-active {
+  border-color: rgba(96, 64, 28, 0.9);
+  background: rgba(120, 84, 40, 0.34);
+  color: #2f1f0e;
+  box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
+}
+
 .note__action:hover {
   background: rgba(120, 150, 90, 0.3);
   color: #3f5a24;
@@ -140,7 +162,7 @@ body {
 
 /*
  * The body holds the rich-text editor. It no longer drags the window: the heading is the
- * only drag handle now, so a click meant for the text or the formatting bar can never
+ * only drag handle now, so a click meant for the text or the basic formatting bar can never
  * move the note. The editor scrolls internally (`editor.css`), so this stays clipped.
  *
  * "clip" rather than "hidden": an `overflow: hidden` box is still *programmatically*
@@ -290,36 +312,38 @@ body {
   cursor: text;
 }
 
-/* --- paper appearance popover ---------------------------------------------- */
+/* --- quill palette (the writing-settings dropdown) ------------------------- */
 /*
- * The panel is a child of `.note`, never of the formatting bar: the bar lives inside
- * `.note__body`, which clips its overflow, so a panel drawn there could not reach past it.
- * Bounded by the note's own box, it can never leave the note, never reach past the
- * transparent window, and never intercept anything outside itself.
+ * The palette is a child of `.note`, never of the basic formatting bar: the bar lives inside
+ * `.note__body`, which clips its overflow, so a palette drawn there could not reach past it.
+ * Bounded by the note's own box, it can never leave the note, never reach past the transparent
+ * window, and never intercept anything outside itself.
  *
- * It opens *directly below the bar* rather than covering it. The bar is ~80px of a 216px note
- * and wraps to several rows, and one of the controls on it - the paper button - is the panel's
- * own toggle, so a panel that covered the bar would cover the button that closes it. Naming the
- * bar as an anchor (`anchor-name` in editor.css) does this in pure CSS: `top` tracks the bar as
- * the note is resized or the bar rewraps. `top` and `bottom` together give the panel a definite
- * height - everything from the bar down to 8px above the note's bottom edge - so the contents
- * scroll inside it rather than spilling out, which is what the 180x140 minimum note needs.
- * (`anchor()` is only valid in the inset properties, hence the bottom inset rather than a
- * `max-height`.)
+ * It opens *directly below the quill button* in the heading. Naming the button as an anchor
+ * (`anchor-name` in the `.note__quill` rule above) does this in pure CSS: `top` tracks the
+ * button as the note is resized, with no measuring in JavaScript. `top` and `bottom` together
+ * give the palette a definite height - everything from the button down to 8px above the note's
+ * bottom edge - so its contents scroll inside it rather than spilling out, which is what the
+ * 180x140 minimum note needs. (`anchor()` is only valid in the inset properties, hence the
+ * bottom inset rather than a `max-height`.)
  *
- * `z-index: 4` sits above the resize grips (`z-index: 3`). Nothing is inset from the left or
- * right by less than 8px, so no grip band is ever covered; the panel is present only while it
- * is open, so even the bottom grips are clear once it closes.
+ * `z-index: 4` sits above the resize grips (`z-index: 3`), so it is the inset - not the
+ * stacking order - that keeps every grip reachable: the palette is held clear of the grips'
+ * own hit areas. The 16x16 corner grips start 3px outside the note and reach 13px inward, so
+ * a 14px inset clears them with a pixel to spare; the 8px edge grips reach only 6px inward,
+ * and the palette's top edge already starts below the heading. The palette is present only
+ * while it is open, so even the bottom grips are clear once it closes. It is outside the
+ * heading, so it never interferes with dragging.
  */
-.paper-popover {
+.quill-palette {
   position: absolute;
   z-index: 4;
-  /* Where the formatting bar ends. The fallback is the old full-note inset, used only on an
-     engine without anchor positioning - Electron 45's Chromium has it (checked at runtime). */
-  top: anchor(--paper-toolbar bottom, 8px);
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
+  /* Where the quill button ends. The fallback covers an engine without anchor positioning -
+     Electron 45's Chromium has it (checked at runtime). */
+  top: anchor(--quill bottom, 34px);
+  right: 14px;
+  bottom: 14px;
+  left: 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -336,16 +360,7 @@ body {
   cursor: default;
 }
 
-.paper-popover__title {
-  margin: 0;
-  font-variant: small-caps;
-  letter-spacing: 0.06em;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #4a3218;
-}
-
-.paper-popover__error {
+.quill-palette__error {
   margin: 0;
   padding: 4px 6px;
   border: 1px solid rgba(150, 60, 40, 0.5);
@@ -355,13 +370,14 @@ body {
   color: #7a2a1a;
 }
 
-.paper-popover__section {
+.quill-palette__section {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.paper-popover__heading {
+.quill-palette__heading {
+  margin: 0;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -370,15 +386,14 @@ body {
 }
 
 /* Two columns keep every option reachable at the narrowest note without the labels being
-   clipped; the panel scrolls if the rows do not all fit. */
-.paper-popover__grid,
-.paper-popover__toggles {
+   clipped; the palette scrolls if the rows do not all fit. */
+.quill-palette__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
 }
 
-.paper-popover__option {
+.quill-palette__option {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -393,74 +408,35 @@ body {
   cursor: pointer;
 }
 
-.paper-popover__option:hover {
+.quill-palette__option:hover {
   background: rgba(255, 248, 225, 0.9);
 }
 
-.paper-popover__option.is-selected {
+.quill-palette__option.is-selected {
   border-color: rgba(96, 64, 28, 0.9);
   background: rgba(120, 84, 40, 0.28);
   box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
 }
 
-/* A miniature of the note's own paper layer: it carries the shared material class and the
-   material's bundled WebP is applied inline (from `PAPER_TEXTURE_URLS`), so a swatch and the
-   note can never drift apart. */
-.paper-popover__swatch {
-  position: relative;
-  inset: auto;
-  z-index: 0;
+/* A miniature of the note's own paper layer: the material's bundled WebP is applied inline
+   (from `PAPER_TEXTURE_URLS`), so a swatch and the note can never drift apart. */
+.quill-palette__swatch {
   display: block;
   height: 22px;
   border-radius: 2px;
-  box-shadow: none;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
 }
 
-.paper-popover__toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 4px;
-  border: 1px solid rgba(122, 86, 45, 0.45);
-  border-radius: 3px;
-  background: rgba(255, 248, 225, 0.5);
-  font: inherit;
-  font-size: 10px;
-  color: #4a3218;
-  text-align: left;
-  cursor: pointer;
-}
-
-.paper-popover__toggle:hover {
-  background: rgba(255, 248, 225, 0.9);
-}
-
-.paper-popover__toggle.is-on {
-  border-color: rgba(96, 64, 28, 0.9);
-  background: rgba(120, 84, 40, 0.28);
-  box-shadow: inset 0 1px 2px rgba(96, 64, 28, 0.35);
-}
-
-.paper-popover__tick {
-  flex: 0 0 auto;
-  width: 12px;
-  text-align: center;
-  font-weight: 700;
-  color: #3f5a24;
-}
-
-.paper-popover__option-name {
+.quill-palette__option-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.paper-popover__option:focus-visible,
-.paper-popover__toggle:focus-visible {
+.quill-palette__option:focus-visible {
   outline: 2px solid rgba(96, 64, 28, 0.8);
   outline-offset: 1px;
 }

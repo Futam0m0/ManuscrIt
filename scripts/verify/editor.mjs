@@ -218,6 +218,45 @@ const pressButton = (cdp, label) =>
 const pressSelector = (cdp, selector, label) =>
   pressElement(cdp, `document.querySelector(${q(selector)})`, label)
 
+/** A real key press with no modifiers (Escape, Enter). */
+async function pressKey(cdp, key, code, vk) {
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key,
+    code,
+    windowsVirtualKeyCode: vk,
+    nativeVirtualKeyCode: vk
+  })
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key,
+    code,
+    windowsVirtualKeyCode: vk,
+    nativeVirtualKeyCode: vk
+  })
+  await sleep(180)
+}
+
+/* The quill button in the heading opens the writing-settings dropdown; everything secondary
+ * (the inks, the illuminated initials and the paper material) lives in that dropdown, not in
+ * the basic formatting bar. Since Phase 7D5 the bar carries only bold/italic/underline/strike,
+ * the two list toggles and the font list. */
+const QUILL_BUTTON = `document.querySelector('.note__quill')`
+const PALETTE_PRESENT = `!!document.querySelector('.quill-palette')`
+
+/** Open the quill dropdown the way a user does - a real press on its button. */
+async function openPalette(cdp) {
+  if (await cdp.evaluate(PALETTE_PRESENT)) return
+  await pressElement(cdp, QUILL_BUTTON, 'the quill "Writing settings" button')
+  await sleep(160)
+}
+
+/** Close the quill dropdown with a real Escape press, if it is open. */
+async function closePalette(cdp) {
+  if (!(await cdp.evaluate(PALETTE_PRESENT))) return
+  await pressKey(cdp, 'Escape', 'Escape', 27)
+}
+
 /** Focus the editable area so real text input lands in the document. */
 function focusEditor(cdp) {
   return cdp.evaluate(`(() => {
@@ -391,6 +430,9 @@ async function sectionTyping(app, report, created, ctx) {
     `text=${q(seed?.text ?? '')}`
   )
 
+  // The inks and the selection swatches now live in the quill dropdown, so it is opened for
+  // the snapshot; the basic bar (bold/italic/underline/strike, lists, font) is always present.
+  await openPalette(note.cdp)
   const bar = await toolbarSnapshot(note.cdp)
   check('the formatting toolbar is present', bar?.present === true)
   check('toolbar has Bold', bar?.bold === true)
@@ -411,6 +453,7 @@ async function sectionTyping(app, report, created, ctx) {
   )
   check('there are eight selection-ink swatches', bar?.swatches === 8, `swatches=${bar?.swatches}`)
   check('there is a "return to note ink" swatch', bar?.clear === true)
+  await closePalette(note.cdp)
 
   log('')
   log('--- typing replaces the seed ---')
@@ -567,6 +610,9 @@ async function sectionInk(app, report, created, ctx) {
   log('=== Section 4: whole-note ink and selection ink are independent ===')
   const note = await app.openNoteWindow(ctx.noteA)
 
+  // Both inks live in the quill dropdown; the whole-note list and the selection swatches are
+  // driven there. It stays open until the section ends (a change never closes it).
+  await openPalette(note.cdp)
   const noteInk = await chooseOption(note.cdp, 'select[aria-label="Whole-note ink colour"]', MANUSCRIPT_BLUE_HEX)
   check('the note-ink list accepted the choice', noteInk === MANUSCRIPT_BLUE_HEX, `value=${noteInk}`)
   await persist(app)
@@ -591,6 +637,7 @@ async function sectionInk(app, report, created, ctx) {
 
   log('')
   log('--- the selection ink ---')
+  await focusEditor(note.cdp)
   await selectAll(note.cdp)
   await pressButton(note.cdp, 'Selection ink: Vermilion red')
   await persist(app)
@@ -620,6 +667,7 @@ async function sectionInk(app, report, created, ctx) {
 
   log('')
   log('--- a selection colour can be removed without changing the note ---')
+  await focusEditor(note.cdp)
   await selectAll(note.cdp)
   await pressSelector(note.cdp, '.format-toolbar__swatch--clear', 'the "return to note ink" swatch')
   await persist(app)
@@ -627,6 +675,7 @@ async function sectionInk(app, report, created, ctx) {
   check('the selection colour mark is gone', !textStyleOf(file.content).color, `attrs=${JSON.stringify(textStyleOf(file.content))}`)
   check('the whole-note ink is untouched', file.style?.inkColour === MANUSCRIPT_BLUE_HEX)
   check('the font is untouched', textStyleOf(file.content).fontFamily === EB_GARAMOND_STACK)
+  await closePalette(note.cdp)
 }
 
 /* -------------------------------------------------------------- section 5: initials */
@@ -654,6 +703,9 @@ async function sectionInitials(app, report, created, ctx) {
 
   log('')
   log('--- the controls, and the default settings ---')
+  // The illuminated-initial controls live in the quill dropdown now; it is opened here and
+  // stays open for the whole section (a change never closes it).
+  await openPalette(note.cdp)
   const controls = await initialsControls(note.cdp)
   check('the toolbar has an illuminated-initial group', controls?.group === true)
   check(
@@ -849,6 +901,7 @@ async function sectionInitials(app, report, created, ctx) {
 
   const reopened = await app.reopenNote(meta.id)
   await waitForEditor(reopened.cdp)
+  await openPalette(reopened.cdp)
   const reopenedControls = await initialsControls(reopened.cdp)
   check(
     'the toolbar reopened showing the chosen settings',
@@ -894,7 +947,9 @@ async function sectionPersistence(app, report, created, ctx) {
   await pressButton(note.cdp, 'Italic')
   await selectAll(note.cdp)
   await chooseOption(note.cdp, 'select[aria-label="Font family"]', 'eb-garamond')
+  await openPalette(note.cdp)
   await chooseOption(note.cdp, 'select[aria-label="Whole-note ink colour"]', MANUSCRIPT_BLUE_HEX)
+  await focusEditor(note.cdp)
   await selectAll(note.cdp)
   await pressButton(note.cdp, 'Selection ink: Malachite green')
   await chooseOption(note.cdp, 'select[aria-label="Illuminated initial"]', 'note')

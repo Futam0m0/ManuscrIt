@@ -1,4 +1,4 @@
-import { EditorContent, useEditor } from '@tiptap/react'
+import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
 import { createEditorExtensions } from './extensions'
@@ -20,6 +20,11 @@ import { FormatToolbar } from './FormatToolbar'
  * The illuminated initial is a *rendering* on top of the text (see
  * `./illuminatedInitials.ts`), driven by the note's settings rather than by the document,
  * so changing it never touches a character.
+ *
+ * The bar above the text is the always-visible basic formatting toolbar. Everything else
+ * lives in the quill dropdown, which the note window renders as a child of `.note` - not
+ * of this editor's body - so the editor hands its instance up through `onEditorReady` for
+ * the dropdown's selection-ink controls to drive.
  */
 
 interface NoteEditorProps {
@@ -29,28 +34,13 @@ interface NoteEditorProps {
   inkColour: string
   /** The note's illuminated-initial settings. */
   initials: IlluminatedInitialsStyle
-  /** True while the paper-appearance panel is open. */
-  paperOpen: boolean
   /** Every document change, for the autosave queue. */
   onChange: (doc: TipTapDoc) => void
-  /** A new whole-note default ink. */
-  onInkChange: (ink: string) => void
-  /** New illuminated-initial settings. */
-  onInitialsChange: (initials: IlluminatedInitialsStyle) => void
-  /** Open or close the paper-appearance panel. */
-  onTogglePaper: () => void
+  /** The editor instance, once created (and `null` when it is torn down). */
+  onEditorReady: (editor: Editor | null) => void
 }
 
-export function NoteEditor({
-  doc,
-  inkColour,
-  initials,
-  paperOpen,
-  onChange,
-  onInkChange,
-  onInitialsChange,
-  onTogglePaper
-}: NoteEditorProps) {
+export function NoteEditor({ doc, inkColour, initials, onChange, onEditorReady }: NoteEditorProps) {
   // Read once. Re-feeding a document the renderer itself produced would throw the caret
   // away on every move and resize.
   const openingDoc = useRef(doc)
@@ -60,6 +50,11 @@ export function NoteEditor({
   useEffect(() => {
     notifyChange.current = onChange
   }, [onChange])
+
+  const notifyReady = useRef(onEditorReady)
+  useEffect(() => {
+    notifyReady.current = onEditorReady
+  }, [onEditorReady])
 
   // The decoration plugin reads the settings through this ref, so they can change without
   // the editor being rebuilt.
@@ -82,6 +77,13 @@ export function NoteEditor({
     }
   })
 
+  // Hand the instance to the note window, which needs it for the dropdown's selection-ink
+  // controls; it is handed back as `null` when the editor is torn down.
+  useEffect(() => {
+    notifyReady.current(editor ?? null)
+    return () => notifyReady.current(null)
+  }, [editor])
+
   // Redraw the initial when the settings change. Compared by value, because the settings
   // object is rebuilt on every render of the note window (and a resize re-renders often).
   const applied = useRef('')
@@ -95,17 +97,7 @@ export function NoteEditor({
 
   return (
     <div className="note-editor" style={{ color: inkColour }}>
-      {editor ? (
-        <FormatToolbar
-          editor={editor}
-          inkColour={inkColour}
-          initials={initials}
-          paperOpen={paperOpen}
-          onInkChange={onInkChange}
-          onInitialsChange={onInitialsChange}
-          onTogglePaper={onTogglePaper}
-        />
-      ) : null}
+      {editor ? <FormatToolbar editor={editor} /> : null}
       <EditorContent className="note-editor__scroll" editor={editor} />
     </div>
   )
