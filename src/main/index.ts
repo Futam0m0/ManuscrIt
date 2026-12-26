@@ -38,6 +38,9 @@ import {
 import { openDashboard, releaseDashboard } from './windows/dashboard'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
+import { createLoginItemController, isStartupLaunch } from './startup/loginItem'
+import { reconcileStartupPreference } from './startup/preferences'
+import { createDeferredActivator } from './startup/secondInstance'
 import type { DeleteNoteResult, NotePaths, SetPaperResult } from '../shared/notes'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
@@ -461,11 +464,81 @@ function devPanelRequested(): boolean {
   )
 }
 
-app.whenReady().then(async () => {
+/** True when this process was started by the Windows login item rather than by the user. */
+function launchedAtLogin(): boolean {
+  return isStartupLaunch(process.argv)
+}
+
+/**
+ * Bring the stored `startup.openAtLogin` mirror into line with Windows (Phase 9B1).
+ *
+ * The OS is authoritative: the user can disable the login item from Task Manager without the
+ * application ever seeing it, so the stored flag is corrected rather than trusted. The
+ * preference file is only written when it actually disagrees with Windows, and a corrupt file
+ * is left untouched (see `reconcileStartupPreference`).
+ */
+async function reconcileStartup(): Promise<void> {
+  if (!store) return
+  const loginItem = createLoginItemController(app, {
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    argv: process.argv
+  })
+  const state = loginItem.getEffectiveState()
+  console.log(
+    `[medieval-sticky-notes] login item: openAtLogin=${state.openAtLogin} ` +
+      `executableWillLaunch=${state.executableWillLaunchAtLogin} effective=${state.effective}`
+  )
+  await reconcileStartupPreference(store, state.effective)
+}
+
+// Autosave is debounced, so a change made moments before quitting may still be waiting.
+// Hold the quit open until every pending write has landed, then let it continue.
+let flushStarted = false
+
+/**
+ * The normal startup sequence, run only by the process that owns the single-instance lock.
+ *
+ * Everything that used to sit at module scope lives here so a losing second instance can
+ * leave before it registers any window or quit behaviour.
+ */
+async function startApplication(): Promise<void> {
+  // A second launch of the same application must not create a second dashboard. The request
+  // is queued until startup has finished, then replayed against the one dashboard that exists.
+  const secondInstance = createDeferredActivator(() => openDashboard({ focus: true }))
+  app.on('second-instance', () => secondInstance.request())
+
+  // Phase 2: closing the last note must NOT terminate the application. Listening for
+  // this event overrides Electron's default "quit when every window is closed", so the
+  // process stays resident and can keep managing the desktop layer.
+  app.on('window-all-closed', () => {
+    console.log('[medieval-sticky-notes] all notes closed - staying resident')
+  })
+
+  app.on('before-quit', (event) => {
+    if (flushStarted) return
+    flushStarted = true
+    // The application is definitely going. Release the dashboard's "minimise instead of
+    // close" rule first, or the final `app.quit()` would be cancelled by its own close
+    // handler and the process would never exit.
+    releaseDashboard()
+    event.preventDefault()
+    console.log('[medieval-sticky-notes] flushing pending notes before quitting')
+    void flushPending()
+      .catch((error) => {
+        console.error(`[medieval-sticky-notes] flush on quit failed: ${report(error)}`)
+      })
+      .finally(() => app.quit())
+  })
+
+  await app.whenReady()
+
   Menu.setApplicationMenu(null)
   hardenWebContents()
 
   await initialiseStorage()
+  await reconcileStartup()
 
   registerNoteIpc()
   registerDevIpc()
@@ -473,7 +546,10 @@ app.whenReady().then(async () => {
 
   // Phase 6B3: the dashboard is the application's normal entry point. It shows the library
   // that `initialiseStorage` has just loaded; no note window is opened automatically.
-  openDashboard()
+  //
+  // Phase 9B1: a Windows sign-in launch opens the dashboard *without* stealing focus from
+  // whatever the user is already doing. A manual launch keeps the original show-and-focus.
+  openDashboard({ focus: !launchedAtLogin() })
 
   // ...and the development panel only when this run actually asked for diagnostics.
   if (devPanelRequested()) openDevPanel()
@@ -490,31 +566,18 @@ app.whenReady().then(async () => {
 
   // Windows delivers a taskbar click, and a second launch attempt, as `activate`. Focusing
   // the existing dashboard (or creating the first one) is exactly what should happen.
-  app.on('activate', () => openDashboard())
-})
+  app.on('activate', () => openDashboard({ focus: true }))
 
-// Phase 2: closing the last note must NOT terminate the application. Listening for
-// this event overrides Electron's default "quit when every window is closed", so the
-// process stays resident and can keep managing the desktop layer.
-app.on('window-all-closed', () => {
-  console.log('[medieval-sticky-notes] all notes closed - staying resident')
-})
+  // Startup is done and the dashboard exists: replay any second launch that arrived early.
+  secondInstance.markReady()
+}
 
-// Autosave is debounced, so a change made moments before quitting may still be waiting.
-// Hold the quit open until every pending write has landed, then let it continue.
-let flushStarted = false
-app.on('before-quit', (event) => {
-  if (flushStarted) return
-  flushStarted = true
-  // The application is definitely going. Release the dashboard's "minimise instead of
-  // close" rule first, or the final `app.quit()` would be cancelled by its own close
-  // handler and the process would never exit.
-  releaseDashboard()
-  event.preventDefault()
-  console.log('[medieval-sticky-notes] flushing pending notes before quitting')
-  void flushPending()
-    .catch((error) => {
-      console.error(`[medieval-sticky-notes] flush on quit failed: ${report(error)}`)
-    })
-    .finally(() => app.quit())
-})
+// Phase 9B1: only one copy of the application may run. The process that wins the lock owns
+// storage and the dashboard; a losing copy forwards the launch to the winner (as the
+// `second-instance` event the winner handles) and leaves without starting up, so a login
+// launch racing a manual launch can never produce two libraries.
+if (app.requestSingleInstanceLock()) {
+  void startApplication()
+} else {
+  app.quit()
+}

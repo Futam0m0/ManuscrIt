@@ -42,19 +42,40 @@ export function isDashboardOpen(): boolean {
   return dashboard !== null && !dashboard.isDestroyed()
 }
 
+/** How {@link openDashboard} should present the window. */
+export interface OpenDashboardOptions {
+  /**
+   * Whether the dashboard may take focus. Defaults to `true`, which preserves the behaviour a
+   * manual launch, a taskbar click and a second launch have always had.
+   *
+   * A Windows sign-in launch passes `false`, so the library opens for the user to find without
+   * pulling the keyboard away from whatever they were already doing (Phase 9B1).
+   */
+  focus?: boolean
+}
+
 /**
  * Show the dashboard, creating it the first time.
  *
  * When the window already exists it is restored from the taskbar and focused, which makes
  * this function double as the `activate` handler and as "bring the library to the front".
  * Calling it when the dashboard is already focused is harmless.
+ *
+ * With `focus: false` the window is shown *inactively* instead: it appears without being
+ * activated, whether it is being created or was already open. That is the sign-in path.
  */
-export function openDashboard(): void {
+export function openDashboard(options: OpenDashboardOptions = {}): void {
+  const focus = options.focus ?? true
+
   if (isDashboardOpen()) {
     const existing = dashboard as BrowserWindow
     if (existing.isMinimized()) existing.restore()
-    existing.show()
-    existing.focus()
+    if (focus) {
+      existing.show()
+      existing.focus()
+    } else {
+      existing.showInactive()
+    }
     return
   }
 
@@ -82,7 +103,10 @@ export function openDashboard(): void {
 
   window.setMenu(null)
   window.on('page-title-updated', (event) => event.preventDefault())
-  window.once('ready-to-show', () => window.show())
+  window.once('ready-to-show', () => {
+    if (focus) window.show()
+    else window.showInactive()
+  })
 
   // The native X minimises instead of closing: the app stays resident and the taskbar button
   // - which arrives at the main process as `activate` - restores and focuses the window.
