@@ -38,9 +38,11 @@ import {
 import { openDashboard, releaseDashboard } from './windows/dashboard'
 import { createNoteStore, isSafeNoteId, type NoteStore } from './storage/noteStore'
 import { createNoteRepository, type NoteRepository } from './storage/noteRepository'
+import { resolveStorageBaseDir, isDevelopmentLaunch } from './storage/storageDir'
 import { createLoginItemController, isStartupLaunch } from './startup/loginItem'
 import { reconcileStartupPreference } from './startup/preferences'
 import { createDeferredActivator } from './startup/secondInstance'
+import { createStartupRestorer, planStartup } from './startup/restore'
 import type { DeleteNoteResult, NotePaths, SetPaperResult } from '../shared/notes'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
@@ -417,8 +419,25 @@ function openDevPanel(): void {
  * being swallowed.
  */
 async function initialiseStorage(): Promise<void> {
-  // Never hard-code a path: the OS tells us where the user's Documents folder is.
-  const nextStore = createNoteStore(app.getPath('documents'))
+  // Never hard-code a path: the OS tells us where the user's Documents folder is. A *declared*
+  // verification run may point the whole storage layer at a throwaway folder instead (see
+  // `scripts/verify`), so an automated test can seed, read and remove notes without ever
+  // touching the real note library. The redirect is guarded (see `resolveStorageBaseDir`): it
+  // needs both `MSN_VERIFY_MODE=1` and a development launch, and a genuinely packaged build is
+  // never a development launch - so neither a packaged release nor a normal development launch
+  // can be redirected by an inherited environment variable. (`app.isPackaged` is not a usable
+  // signal here - on this Electron version it is `true` even for `electron .` - so
+  // `isDevelopmentLaunch` keys off the app path (`app.asar`) and `process.defaultApp`.)
+  const baseDir = resolveStorageBaseDir({
+    documents: app.getPath('documents'),
+    env: process.env,
+    development: isDevelopmentLaunch({
+      defaultApp: process.defaultApp,
+      isPackaged: app.isPackaged,
+      appPath: app.getAppPath()
+    })
+  })
+  const nextStore = createNoteStore(baseDir)
   store = nextStore
 
   try {
@@ -544,12 +563,27 @@ async function startApplication(): Promise<void> {
   registerDevIpc()
   registerLibraryIpc()
 
-  // Phase 6B3: the dashboard is the application's normal entry point. It shows the library
-  // that `initialiseStorage` has just loaded; no note window is opened automatically.
-  //
-  // Phase 9B1: a Windows sign-in launch opens the dashboard *without* stealing focus from
-  // whatever the user is already doing. A manual launch keeps the original show-and-focus.
-  openDashboard({ focus: !launchedAtLogin() })
+  // Phase 9B1: how this process was launched decides two things and only two - whether the
+  // eligible notes are put back on the desktop, and whether the dashboard may take the
+  // keyboard. A manual launch focuses the dashboard; a Windows sign-in launch shows it
+  // without pulling focus. (`planStartup` states both decisions explicitly so they can be
+  // tested; the login-item preference that *launched* the app has no say over the notes.)
+  const plan = planStartup(launchedAtLogin())
+
+  // Phase 9B2: put back every saved note the user asked to see on startup, *before* the
+  // dashboard opens, so its first view already reflects the restored desktop. The restorer
+  // opens each note through the one existing pathway (`openNote`), so the saved geometry,
+  // the Progman desktop attachment and the non-activating reveal are exactly what the user
+  // gets when opening a note by hand. A note that fails is reported against its id and the
+  // remaining notes still restore - and it is never deleted, rewritten or re-configured.
+  if (plan.restoreNotes) {
+    const restorer = createStartupRestorer({ source: () => repository, open: openNote })
+    restorer.restore()
+  }
+
+  // Phase 6B3: the dashboard is the application's normal entry point. It now shows the
+  // library that `initialiseStorage` loaded *and* the notes restoration has just reopened.
+  openDashboard({ focus: plan.focusDashboard })
 
   // ...and the development panel only when this run actually asked for diagnostics.
   if (devPanelRequested()) openDevPanel()
@@ -560,9 +594,9 @@ async function startApplication(): Promise<void> {
   // refresh from arriving on every keystroke.
   onNotesChanged(broadcastLibraryChanged)
 
-  // Phase 3: saved notes are loaded *into memory* only. Displaying notes on startup is a
-  // later phase, so no note windows are opened here - use the dashboard to open one.
-  // (`noteManager.createNote` is still available from the dashboard and the note `+`.)
+  // Phase 9B2: notes are now restored from the registry during startup (above), through
+  // `openNote` - so the desktop shows the notes the user asked for before the dashboard
+  // appears. Creating a *new* note still only happens from the dashboard or the note `+`.
 
   // Windows delivers a taskbar click, and a second launch attempt, as `activate`. Focusing
   // the existing dashboard (or creating the first one) is exactly what should happen.

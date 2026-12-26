@@ -193,17 +193,32 @@ export class App {
     this.stopped = false
   }
 
-  static async launch({ label = 'app', port, userDataDir }) {
+  static async launch({ label = 'app', port, userDataDir, args = [], env = {} }) {
     await mkdir(userDataDir, { recursive: true })
+    // Every harness runs against a throwaway storage folder inside its own throwaway profile,
+    // so the note library a harness seeds, opens and deletes is never the developer's real
+    // `Documents/Medieval Sticky Notes` library (the Phase 9B2 storage-safety rule). A harness
+    // may override `MSN_STORAGE_DIR` when the folder has to outlive a single launch - as the
+    // restoration harness does, so its seeded notes survive the probe launch.
+    //
+    // The redirect is only honoured by a *declared* verification run, so this launcher also sets
+    // `MSN_VERIFY_MODE=1`. Without that marker the application ignores `MSN_STORAGE_DIR` and uses
+    // the real Documents folder - which is exactly why an ordinary launch cannot be redirected.
+    const storageDir = env.MSN_STORAGE_DIR ?? join(userDataDir, 'storage')
     const child = spawn(
       electronPath,
       [
         '.',
         `--user-data-dir=${userDataDir}`,
         `--remote-debugging-port=${port}`,
-        `--remote-allow-origins=*`
+        `--remote-allow-origins=*`,
+        ...args
       ],
-      { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+      {
+        cwd: ROOT,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, ...env, MSN_VERIFY_MODE: '1', MSN_STORAGE_DIR: storageDir }
+      }
     )
     const app = new App(child, { debugUrl: `http://127.0.0.1:${port}`, userDataDir })
     child.stdout.on('data', (b) => process.stdout.write(`    [${label}] ${b}`))
