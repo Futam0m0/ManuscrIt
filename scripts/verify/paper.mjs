@@ -3,9 +3,10 @@
  * Paper-appearance integration harness for Medieval Sticky Notes.
  *
  * This one harness replaces the three phase-specific paper harnesses (6C3 persistence and
- * IPC, 6C4 rendering, 6C5 popover) with a single run that covers the whole paper feature
- * end to end. Each section below began life as one of those harnesses and keeps its
- * assertions; only the shared scaffolding moved into `harness.mjs`.
+ * IPC, 6C4 rendering, 6C5 the paper-appearance controls) with a single run that covers the
+ * whole paper feature end to end. Each section below began life as one of those harnesses and
+ * keeps its assertions; the appearance controls have since become the Quill writing-settings
+ * palette (Phase 7D5). Only the shared scaffolding moved into `harness.mjs`.
  *
  * It drives the *real built application* (`npx electron .`) over the Chrome DevTools
  * Protocol, so nothing is mocked - every change is made through the same bridge a note
@@ -982,7 +983,7 @@ async function sectionRendering(app, { log, check }, created, notesDir) {
 /* ------------------------------------------------------- section 3: quill palette */
 
 /** Section 3 - the quill writing-settings palette (Phase 7D5). */
-async function sectionPopover(app, { log, check }, created, notesDir) {
+async function sectionQuillPalette(app, { log, check }, created, notesDir) {
   log('')
   log('=== Section 3: the quill writing-settings palette ===')
   const meta = await app.createNote()
@@ -1750,7 +1751,7 @@ async function main() {
 
     await sectionIpc(app, report, created)
     await sectionRendering(app, report, created, notesDir)
-    await sectionPopover(app, report, created, notesDir)
+    await sectionQuillPalette(app, report, created, notesDir)
     await sectionLegacy(app, report, notesDir)
   } catch (err) {
     error(err)

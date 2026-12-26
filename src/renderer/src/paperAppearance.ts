@@ -1,20 +1,20 @@
 /**
- * The choices a user makes in the paper-appearance popover (Phase 6C5B), and the bookkeeping
- * behind saving them.
+ * The choices a user makes in the Quill writing-settings palette, and the bookkeeping behind
+ * saving them.
  *
- * The popover changes one thing at a time - a material, an edge, or one of the five details -
- * and each helper below builds a **complete** appearance out of the appearance that is on
- * screen right now, which is what keeps one choice from disturbing the others: every axis but
- * one is copied through untouched. The complete appearance is what the note *previews* locally.
+ * Each helper below builds a **complete** appearance out of the appearance that is on screen
+ * right now, which is what keeps one choice from disturbing the others: every axis but one is
+ * copied through untouched. The complete appearance is what the note *previews* locally.
  *
  * Since Phase 7D3 the material is the only axis the note **persists**: `noteApi.setPaper()` is
  * handed a single material id and `setNotePaper()` writes only `style.paperMaterial`, leaving
- * the legacy `style.paperEdge` / `style.paperDetails` exactly as they were. The edge and the
- * details still preview on screen, but they are no longer written to the note.
+ * the legacy `style.paperEdge` / `style.paperDetails` exactly as they were. Since Phase 7D5 the
+ * palette offers only the material; the edge and the details are no longer offered anywhere,
+ * though a legacy value the note still stores is carried through untouched.
  *
  * `normalizePaper()` is used rather than a spread alone, so a value that is not in the shared
- * vocabulary falls back to the approved default instead of reaching the preview (the popover only
- * ever offers real ids, but the helpers stay safe whatever they are given).
+ * vocabulary falls back to the approved default instead of reaching the preview (the palette
+ * only ever offers real ids, but the helpers stay safe whatever they are given).
  *
  * The second half of the file is the other half of the same job: remembering which **material**
  * the main process last **accepted**. A save the renderer can see fail has to put the note back

@@ -5,7 +5,7 @@
  * modules these tests load are plain TypeScript with explicit `.ts` import specifiers, so Node
  * can resolve them directly - the same reason the editor tests load their modules by extension.
  *
- * These lock down the rules the popover depends on:
+ * These lock down the rules the appearance helpers depend on:
  *  - every helper returns a **complete** appearance (`material`, `edge` and all five details),
  *    because `withPaper()` fills in a default for any field a payload leaves out - a partial
  *    payload would silently reset the edge and switch every detail off;

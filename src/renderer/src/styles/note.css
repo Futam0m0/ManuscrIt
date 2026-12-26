@@ -322,7 +322,7 @@ body {
  * It opens *directly below the quill button* in the heading. Naming the button as an anchor
  * (`anchor-name` in the `.note__quill` rule above) does this in pure CSS: `top` tracks the
  * button as the note is resized, with no measuring in JavaScript. `top` and `bottom` together
- * give the palette a definite height - everything from the button down to 8px above the note's
+ * give the palette a definite height - everything from the button down to 14px above the note's
  * bottom edge - so its contents scroll inside it rather than spilling out, which is what the
  * 180x140 minimum note needs. (`anchor()` is only valid in the inset properties, hence the
  * bottom inset rather than a `max-height`.)

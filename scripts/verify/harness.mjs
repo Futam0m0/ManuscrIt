@@ -332,10 +332,9 @@ export class App {
    * paper layer is painted from the material that was actually persisted.
    *
    * Since Phase 7D3 the material is the only paper axis a note persists: `noteApi.setPaper()`
-   * takes a single material id and `setNotePaper()` writes only `style.paperMaterial`. The edge
-   * and the five details the popover still offers preview on screen but are never written to
-   * the note, so they cannot be re-applied by reopening - a harness drives those through the
-   * note's own popover instead (see `setPreview` in paper.mjs).
+   * takes a single material id and `setNotePaper()` writes only `style.paperMaterial`. Since
+   * Phase 7D5 the Quill writing-settings palette offers only the material, so there is no edge
+   * or detail control left in the interface to drive.
    */
   async applyAppearance(noteId, material) {
     const open = await this.openNoteWindow(noteId)

@@ -30,9 +30,9 @@ strikethrough, bullet and numbered lists, four bundled manuscript fonts, eight m
 inks, and render-time **illuminated initials** — all stored as structured TipTap JSON.
 
 **Paper appearance.** Each note has its own paper material (aged parchment, vellum,
-weathered parchment, handmade paper), edge style (straight, deckled, torn) and detail
-toggles (texture, fibres, ageing, depth, curl). The choice is stored per note, and notes
-written by earlier versions open unchanged.
+weathered parchment, handmade paper), chosen from the Quill writing-settings palette. The
+material is stored per note, and notes written by earlier versions open unchanged — any
+legacy edge or detail fields they carry are preserved but no longer offered or drawn.
 
 **Display on Startup.** Each note carries its own Display on Startup preference. The
 preference is stored in the note's file and survives closing and reopening the app.
@@ -107,7 +107,7 @@ Node's built-in test runner over the pure modules and the renderer/editor logic:
 | `src/main/storage/autosave.test.mjs` | Autosave wiring (content, ink, initials, paper) |
 | `src/renderer/src/editor/editor.test.mjs` | The TipTap editor and toolbar (jsdom) |
 | `src/renderer/src/components/dashboardModel.test.mjs` | Dashboard view-state logic |
-| `src/renderer/src/paperSurface.test.mjs` | Paper CSS variables and surface classes |
+| `src/renderer/src/noteStyles.test.mjs` | The note stylesheet contract (full-window paper, no removed recipes) |
 | `src/renderer/src/paperAppearance.test.mjs` | Paper appearance selection logic |
 
 ### Windows integration harnesses — `npm run verify`
@@ -166,7 +166,7 @@ src/
         EmptyState.tsx           # medieval empty-library state
         dashboardModel.ts        # pure view-state & delete-outcome logic + unit tests
         NoteWindow.tsx           # the parchment note: drag, resize, rename, close
-        PaperAppearancePopover.tsx  # the paper material / edge / detail controls
+        QuillPalette.tsx         # the Quill writing-settings dropdown (ink, initials, paper)
         DevPanel.tsx             # diagnostic development controls
       editor/
         extensions.ts            # the TipTap extension list (the only place it is declared)
@@ -287,9 +287,10 @@ Documents/Medieval Sticky Notes/
   drawn from a ProseMirror decoration, so the document is never modified; the *settings*
   travel over `setInitials`, are validated with `normalizeInitials()` and stored beside the
   ink as `style.illuminatedInitials`.
-- **Paper appearance.** The chosen material, edge and details travel over `setPaper`, are
-  validated with `normalizePaper()` and stored as `style.paper`, then rendered from the CSS
-  variables the paper-surface helpers produce.
+- **Paper appearance.** The chosen material travels over `setPaper`, is validated with
+  `normalizePaperMaterial()` and stored as `style.paperMaterial`. The note paints it as one
+  bundled WebP sheet covering the whole window; a legacy edge or detail field it still stores
+  is preserved but no longer drawn.
 
 ---
 
