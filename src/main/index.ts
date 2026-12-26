@@ -42,8 +42,10 @@ import { resolveStorageBaseDir, isDevelopmentLaunch } from './storage/storageDir
 import { createLoginItemController, isStartupLaunch } from './startup/loginItem'
 import { reconcileStartupPreference } from './startup/preferences'
 import { createDeferredActivator } from './startup/secondInstance'
+import { createStartupSettings, type StartupSettings } from './startup/settings'
 import { createStartupRestorer, planStartup } from './startup/restore'
 import type { DeleteNoteResult, NotePaths, SetPaperResult } from '../shared/notes'
+import type { StartupSettingChange, StartupSettingState } from '../shared/startup'
 import { normalizeDoc } from '../shared/noteFile'
 import { normalizeInitials } from '../shared/illuminatedInitials'
 import { normalizeInk } from '../shared/richText'
@@ -56,6 +58,8 @@ const DELETE_DIALOG_TITLE = 'Delete note'
 
 let repository: NoteRepository | null = null
 let store: NoteStore | null = null
+/** The dashboard's global startup setting, built once the login item is known (Phase 9B3). */
+let startupSettings: StartupSettings | null = null
 
 function hardenWebContents(): void {
   // Follow Electron's security checklist: the renderer must never navigate away or
@@ -316,6 +320,48 @@ function registerLibraryIpc(): void {
   })
 }
 
+/** What the dashboard is told when the startup setting could not be built at all. */
+const STARTUP_UNAVAILABLE: StartupSettingState = {
+  enabled: false,
+  supported: false,
+  disabledByUser: false
+}
+const STARTUP_UNAVAILABLE_ERROR = 'the startup setting is unavailable'
+
+/**
+ * The dashboard's global startup setting (Phase 9B3).
+ *
+ * It reuses the Phase 9B1 login-item controller that `reconcileStartup` already built, so the
+ * dashboard reads and writes exactly the Windows login item the rest of the application knows
+ * about - no second controller and no second preferences system. The setting is one value for
+ * the whole application rather than one per note, so there is no id to validate: the only
+ * payload is a single boolean, and the reply is the state Windows reports afterwards.
+ */
+function registerStartupIpc(): void {
+  ipcMain.handle('startup:get-state', (): StartupSettingState =>
+    startupSettings ? startupSettings.read() : STARTUP_UNAVAILABLE
+  )
+
+  ipcMain.handle(
+    'startup:set-enabled',
+    (_event, payload: unknown): Promise<StartupSettingChange> => {
+      const enabled =
+        payload && typeof payload === 'object'
+          ? (payload as { enabled?: unknown }).enabled
+          : undefined
+      if (typeof enabled !== 'boolean' || !startupSettings) {
+        return Promise.resolve({
+          ...STARTUP_UNAVAILABLE,
+          requested: enabled === true,
+          accepted: false,
+          error: STARTUP_UNAVAILABLE_ERROR
+        })
+      }
+      return startupSettings.setEnabled(enabled)
+    }
+  )
+}
+
 /**
  * Development controls for the diagnostic panel.
  *
@@ -495,6 +541,9 @@ function launchedAtLogin(): boolean {
  * application ever seeing it, so the stored flag is corrected rather than trusted. The
  * preference file is only written when it actually disagrees with Windows, and a corrupt file
  * is left untouched (see `reconcileStartupPreference`).
+ *
+ * The same controller is kept in `startupSettings` (Phase 9B3), so the dashboard reads and
+ * writes exactly the login item this reconciliation measured - one identity, one owner.
  */
 async function reconcileStartup(): Promise<void> {
   if (!store) return
@@ -503,6 +552,11 @@ async function reconcileStartup(): Promise<void> {
     isPackaged: app.isPackaged,
     execPath: process.execPath,
     argv: process.argv
+  })
+  startupSettings = createStartupSettings({
+    controller: loginItem,
+    platform: process.platform,
+    store
   })
   const state = loginItem.getEffectiveState()
   console.log(
@@ -562,6 +616,7 @@ async function startApplication(): Promise<void> {
   registerNoteIpc()
   registerDevIpc()
   registerLibraryIpc()
+  registerStartupIpc()
 
   // Phase 9B1: how this process was launched decides two things and only two - whether the
   // eligible notes are put back on the desktop, and whether the dashboard may take the

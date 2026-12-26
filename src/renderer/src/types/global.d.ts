@@ -10,6 +10,7 @@ import type {
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
 import type { PaperMaterialId } from '../../../shared/paper'
 import type { LibraryNote } from '../../../shared/library'
+import type { StartupSettingChange, StartupSettingState } from '../../../shared/startup'
 
 /** Shape of the `noteApi` bridge exposed by `src/preload/index.ts`. */
 export interface NoteApi {
@@ -70,10 +71,25 @@ export interface LibraryApi {
   onChanged: (listener: () => void) => () => void
 }
 
+/**
+ * Shape of the `startupApi` bridge, used by the dashboard (Phase 9B3).
+ *
+ * It carries the one application-wide setting - whether Windows launches the application when
+ * the user signs in - as a plain description of the Windows login item. No executable path,
+ * argument or registry detail crosses back, and no note id is involved.
+ */
+export interface StartupApi {
+  /** The effective Windows login-item state: whether the app will start at sign-in. */
+  getState: () => Promise<StartupSettingState>
+  /** Ask Windows to change the login item; resolves to the state Windows confirms afterwards. */
+  setEnabled: (enabled: boolean) => Promise<StartupSettingChange>
+}
+
 declare global {
   interface Window {
     noteApi: NoteApi
     devApi: DevApi
     libraryApi: LibraryApi
+    startupApi: StartupApi
   }
 }

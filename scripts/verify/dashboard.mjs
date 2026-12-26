@@ -43,6 +43,12 @@
  *    The dashboard's delete wiring is present for the note, an unconfirmed deletion is
  *    refused, and a confirmed deletion removes the note, its file and its dashboard entry.
  *
+ *  Section 8 - the "Launch when Windows starts" setting refreshes when the window regains focus
+ *    (Phase 9B3 correction). The dashboard is a singleton that minimises rather than closing, so
+ *    it reads the Windows login-item state once, at mount. The login item is flipped *outside* the
+ *    dashboard (as Task Manager would), and a focus event - exactly what reopening delivers - must
+ *    make the switch and its explanatory text follow the actual Windows state.
+ *
  * Usage:
  *   npm run build
  *   node scripts/verify/dashboard.mjs
@@ -51,11 +57,16 @@
  *  - The harness only ever deletes notes it created itself, in a `finally` block, and never
  *    asserts a global note count: the notes folder is shared with the user's real notes and
  *    with other harnesses, so every list/search assertion is scoped to a unique token.
+ *  - Section 8 is the one place that changes state outside the application: it flips this
+ *    application's own `HKCU\...\Run` login item and writes `Settings/preferences.json`. Both are
+ *    snapshotted before the section runs and restored exactly in the `finally`, so the user's
+ *    real login item and preferences are never left changed.
  *  - A full transcript is written to scripts/verify/results/dashboard.txt.
  */
 import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import {
   App,
   Cdp,
@@ -72,6 +83,9 @@ import {
 const PORT = 9340
 const USER_DATA_DIR = join(ROOT, '.electron-userdata-dashboard')
 const TRANSCRIPT = join(ROOT, 'scripts', 'verify', 'results', 'dashboard.txt')
+
+/** The per-user Windows `Run` key the login item lives in (Section 8). */
+const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 
 /* ----------------------------------------------------------- reading helpers */
 
@@ -250,6 +264,123 @@ function longDoc(phrase) {
       }
     ]
   }
+}
+
+/* --------------------------------------------- Windows login-item helpers (Section 8) */
+
+/** Raw `reg query` output for the per-user `Run` key (empty when it cannot be read). */
+function readRunKey() {
+  try {
+    return execFileSync('reg', ['query', RUN_KEY], { encoding: 'utf8' })
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * This application's own `Run` entry, or null.
+ *
+ * A bare `--startup` substring is not enough: unrelated entries contain it (for example
+ * `GoogleDriveFS.exe" --startup_mode`). An entry counts only when its value points at the project
+ * root and carries `--startup` as a distinct, whitespace-delimited token.
+ */
+function findLoginEntry(text) {
+  for (const line of text.split(/\r?\n/)) {
+    const marker = line.indexOf('REG_SZ')
+    if (marker === -1) continue
+    const name = line.slice(0, marker).trim()
+    const data = line.slice(marker + 'REG_SZ'.length).trim()
+    const lower = data.toLowerCase()
+    if (lower.includes(ROOT.toLowerCase()) && /(^|\s)--startup(\s|$)/.test(lower)) {
+      return { name, data }
+    }
+  }
+  return null
+}
+
+/** Create (or overwrite) a `Run` entry with the given name and command line. */
+function addLoginEntry(entry) {
+  execFileSync('reg', ['add', RUN_KEY, '/v', entry.name, '/t', 'REG_SZ', '/d', entry.data, '/f'])
+}
+
+/** Remove a `Run` entry by name; a missing entry is not an error. */
+function deleteLoginEntry(name) {
+  try {
+    execFileSync('reg', ['delete', RUN_KEY, '/v', name, '/f'])
+  } catch {
+    /* the entry was already absent */
+  }
+}
+
+/** The startup switch and its explanatory text, as the dashboard is currently drawing them. */
+function readStartupSwitch(cdp) {
+  return cdp.evaluate(`(() => {
+    const sw = document.querySelector('.dash-switch')
+    return {
+      rendered: !!sw,
+      checked: sw?.getAttribute('aria-checked') ?? null,
+      hint: document.querySelector('.dash-setting__hint')?.textContent ?? null
+    }
+  })()`)
+}
+
+/** Wait until the login item reports `enabled` - the state Windows actually reports. */
+async function waitForLoginItem(cdp, enabled, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const state = await cdp.evaluate('window.startupApi.getState()')
+    if (state?.enabled === enabled) return state
+    await sleep(150)
+  }
+  return cdp.evaluate('window.startupApi.getState()')
+}
+
+/** Wait until the drawn switch reports `checked` (the state the dashboard is showing). */
+async function waitForSwitch(cdp, checked, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs
+  let dom = await readStartupSwitch(cdp)
+  while (Date.now() < deadline) {
+    if (dom.checked === checked) return dom
+    await sleep(150)
+    dom = await readStartupSwitch(cdp)
+  }
+  return dom
+}
+
+/** Whether the hint describes the application starting when the user signs in. */
+function hintDescribesSignIn(hint) {
+  return typeof hint === 'string' && hint.toLowerCase().includes('starts when you sign in')
+}
+
+/** What Section 8 changed outside the application, so it can be put back exactly. */
+let loginItemBefore = null
+let preferencesSnapshot = null
+
+/**
+ * Restore the Windows login item and `Settings/preferences.json` to how they were before
+ * Section 8. Pure registry/file work, so it runs even when the dashboard is already gone.
+ */
+async function restoreStartupEnvironment(log) {
+  if (preferencesSnapshot) {
+    try {
+      if (preferencesSnapshot.bytes === null) {
+        await rm(preferencesSnapshot.path, { force: true })
+      } else {
+        await writeFile(preferencesSnapshot.path, preferencesSnapshot.bytes)
+      }
+    } catch (err) {
+      log(`WARNING: could not restore ${preferencesSnapshot.path}: ${err}`)
+    }
+    preferencesSnapshot = null
+  }
+  try {
+    const now = findLoginEntry(readRunKey())
+    if (loginItemBefore && !now) addLoginEntry(loginItemBefore)
+    else if (!loginItemBefore && now) deleteLoginEntry(now.name)
+  } catch (err) {
+    log(`WARNING: could not restore the Windows login item: ${err}`)
+  }
+  loginItemBefore = null
 }
 
 /* ------------------------------------------------------------------- the run */
@@ -562,10 +693,84 @@ async function main() {
         !domAfterDelete.cards.some((c) => c.title === deleteTitle),
       JSON.stringify(confirmed)
     )
+
+    /* ------------------------------------------------------------------ Section 8 */
+    log('')
+    log('=== Section 8: the startup setting refreshes when the window regains focus ===')
+    // Snapshot everything this section touches outside the application - the real `Run` entry
+    // and `Settings/preferences.json` - so the `finally` can put both back exactly.
+    loginItemBefore = findLoginEntry(readRunKey())
+    preferencesSnapshot = {
+      path: paths.preferences,
+      bytes: await readFile(paths.preferences).catch(() => null)
+    }
+
+    const startupState = await dash.evaluate('window.startupApi.getState()')
+    check(
+      'the dashboard reads the effective Windows startup state',
+      startupState !== null &&
+        startupState.supported === true &&
+        typeof startupState.enabled === 'boolean',
+      JSON.stringify(startupState)
+    )
+
+    // Give the switch a defined starting point - Windows starting the app at sign-in - reached
+    // through the UI, so the switch is drawn from a real read rather than from our belief.
+    const beforeSwitch = await readStartupSwitch(dash)
+    if (beforeSwitch.checked !== 'true') {
+      await dash.evaluate(`document.querySelector('.dash-switch').click()`)
+    }
+    const enabledSwitch = await waitForSwitch(dash, 'true')
+    await waitForLoginItem(dash, true)
+    check(
+      'the switch shows the login item enabled and says it starts when you sign in',
+      enabledSwitch.checked === 'true' && hintDescribesSignIn(enabledSwitch.hint),
+      JSON.stringify(enabledSwitch)
+    )
+
+    // Flip the login item *outside* the dashboard, exactly as Task Manager would: remove the
+    // `Run` entry the application registered.
+    const registered = findLoginEntry(readRunKey())
+    if (!registered) throw new Error('the dashboard never registered a login item to remove')
+    deleteLoginEntry(registered.name)
+    const effectiveAfterExternal = await waitForLoginItem(dash, false)
+    check(
+      'removing the login item outside the app makes Windows report it off',
+      effectiveAfterExternal !== null && effectiveAfterExternal.enabled === false,
+      JSON.stringify(effectiveAfterExternal)
+    )
+
+    // The reason the fix exists: until the window regains focus the switch is stale, because the
+    // dashboard read the state once, at mount, and - being a singleton - never remounts.
+    const staleSwitch = await readStartupSwitch(dash)
+    check(
+      'the switch stays stale until the window regains focus',
+      staleSwitch.checked === 'true',
+      JSON.stringify(staleSwitch)
+    )
+
+    // Regaining focus is exactly what reopening the minimised dashboard delivers.
+    await dash.evaluate(`window.dispatchEvent(new Event('focus'))`)
+    const refreshedSwitch = await waitForSwitch(dash, 'false')
+    check(
+      'a focus event reloads the startup state and turns the switch off',
+      refreshedSwitch.checked === 'false',
+      JSON.stringify(refreshedSwitch)
+    )
+    check(
+      'the explanatory text follows the newly returned effective state',
+      typeof refreshedSwitch.hint === 'string' && !hintDescribesSignIn(refreshedSwitch.hint),
+      q(refreshedSwitch.hint)
+    )
   } catch (err) {
     error(err)
   } finally {
     dash?.close()
+    // Put the outside world back - this application's Windows `Run` entry and
+    // `Settings/preferences.json` - before the app is disposed. Disposal deletes the throwaway
+    // profile the storage folder lives in, and the app writes no preferences of its own while
+    // quitting (the mirror is only written on launch and when the switch is changed).
+    await restoreStartupEnvironment(log)
     if (app) {
       await app.cleanup(created, log)
       await app.dispose()

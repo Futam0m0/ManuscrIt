@@ -11,11 +11,12 @@ import type {
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../shared/noteFile'
 import type { PaperMaterialId } from '../shared/paper'
 import type { LibraryNote } from '../shared/library'
+import type { StartupSettingChange, StartupSettingState } from '../shared/startup'
 
 /**
  * The single, explicit bridge between the sandboxed renderer and the main process.
  *
- * Only these operations are exposed - no Node.js, no filesystem, no shell. There are three
+ * Only these operations are exposed - no Node.js, no filesystem, no shell. There are four
  * small surfaces:
  *
  *  - `noteApi`, used by a note window. Every message is resolved to the calling note in
@@ -25,6 +26,8 @@ import type { LibraryNote } from '../shared/library'
  *    reaches the filesystem, and it can never supply a path.
  *  - `libraryApi`, used by the dashboard (Phase 6B3). It may also name a note by id, with the
  *    same validation, and it can only ever read note *summaries* back.
+ *  - `startupApi`, used by the dashboard (Phase 9B3) for the one application-wide setting -
+ *    whether Windows launches the app at sign-in. It names no note and carries only a boolean.
  */
 const noteApi = {
   /** Read this note's data and desktop-attachment state. */
@@ -153,7 +156,23 @@ const libraryApi = {
   }
 }
 
-const bridge = { noteApi, devApi, libraryApi }
+/**
+ * The global startup surface (Phase 9B3), used by the dashboard.
+ *
+ * "Launch when Windows starts" is one setting for the whole application - the Windows login
+ * item - so there is no note id here and nothing to validate beyond the single boolean.
+ * `getState` reports what Windows will actually do; `setEnabled` reports what Windows did
+ * *afterwards*, so a change the machine refuses is never mistaken for success.
+ */
+const startupApi = {
+  /** The effective Windows login-item state: whether the app will start at sign-in. */
+  getState: (): Promise<StartupSettingState> => ipcRenderer.invoke('startup:get-state'),
+  /** Ask Windows to add or remove the login item, and report the state it confirms. */
+  setEnabled: (enabled: boolean): Promise<StartupSettingChange> =>
+    ipcRenderer.invoke('startup:set-enabled', { enabled })
+}
+
+const bridge = { noteApi, devApi, libraryApi, startupApi }
 
 const isContextIsolated =
   typeof process !== 'undefined' &&
@@ -163,6 +182,7 @@ if (isContextIsolated) {
   contextBridge.exposeInMainWorld('noteApi', bridge.noteApi)
   contextBridge.exposeInMainWorld('devApi', bridge.devApi)
   contextBridge.exposeInMainWorld('libraryApi', bridge.libraryApi)
+  contextBridge.exposeInMainWorld('startupApi', bridge.startupApi)
 } else {
   Object.assign(window as unknown as typeof bridge, bridge)
 }

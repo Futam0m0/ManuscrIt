@@ -70,6 +70,12 @@ export default function NoteWindow() {
   /** Whether the quill dropdown (the writing-settings palette) is showing. */
   const [paletteOpen, setPaletteOpen] = useState(false)
   /**
+   * The Display on Startup setting the user has just chosen. The main process stores it and
+   * pushes the updated note state, but keeping the choice here too makes the toggle respond on
+   * the same frame it is pressed - the same reason ink and initials keep a local copy.
+   */
+  const [startupChoice, setStartupChoice] = useState<boolean | null>(null)
+  /**
    * The editor instance, handed up by `NoteEditor`, so the quill dropdown's selection-ink
    * controls can drive it. The dropdown is a child of `.note` - not of the editor's body - so
    * the instance has to travel up here.
@@ -229,8 +235,28 @@ export default function NoteWindow() {
     window.noteApi.createNote()
   }, [])
 
+  /**
+   * Flip this note's Display on Startup setting. The value is previewed immediately and the
+   * existing `note:set-display-on-startup` setter persists it; the main process also pushes the
+   * updated state back. Only if the setter refuses the change (it answers `null`) is the
+   * preview put back, so the toggle never shows a setting the main process is not holding.
+   */
+  const handleToggleStartup = useCallback(() => {
+    const previous = startupChoice ?? state?.note.displayOnStartup ?? true
+    const next = !previous
+    setStartupChoice(next)
+    void window.noteApi
+      .setDisplayOnStartup(next)
+      .then((meta) => {
+        if (!meta) setStartupChoice(previous)
+      })
+      .catch(() => setStartupChoice(previous))
+  }, [startupChoice, state])
+
   const storedTitle = state?.note.title ?? ''
   const titleValue = draftTitle ?? storedTitle
+  /** What the header toggle shows: the local choice, else what the note stores. */
+  const displayOnStartup = startupChoice ?? state?.note.displayOnStartup ?? true
 
   /** Send the typed title to the main process; a rename never changes the note's id. */
   const commitTitle = useCallback(() => {
@@ -394,6 +420,26 @@ export default function NoteWindow() {
             }}
           />
           <div className="note__header-actions">
+            {/* Display on Startup: whether this note is put back on the desktop the next time
+                the application starts. It is a toggle, so it presses in when the note is shown
+                at startup and dims when it is not; the setting is stored on the note itself and
+                saved the moment it changes. Like every other header button its pointer-down is
+                stopped so pressing it can never start a window drag. */}
+            <button
+              className={`note__startup${displayOnStartup ? ' is-active' : ''}`}
+              type="button"
+              aria-pressed={displayOnStartup}
+              aria-label="Display on startup"
+              title={
+                displayOnStartup
+                  ? 'Shown on the desktop when the app starts - click to hide it at startup'
+                  : 'Hidden at startup - click to show it when the app starts'
+              }
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={handleToggleStartup}
+            >
+              &#9728;
+            </button>
             {/* The quill: it opens the floating writing-settings palette (ink, illuminated
                 initials, paper material). The dropdown itself is rendered below as a child of
                 `.note`, so this button only toggles it. Its pointer-down is stopped for the

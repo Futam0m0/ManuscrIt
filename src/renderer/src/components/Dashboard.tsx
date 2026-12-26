@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LibraryNote } from '../../../shared/library'
+import type { StartupSettingState } from '../../../shared/startup'
 import EmptyState from './EmptyState'
 import NoteCard from './NoteCard'
 import SearchField from './SearchField'
@@ -9,6 +10,23 @@ import { SEARCH_DEBOUNCE_MS, deleteOutcome, libraryView } from './dashboardModel
 function describe(error: unknown): string {
   if (error instanceof Error) return error.message
   return typeof error === 'string' ? error : 'the request failed'
+}
+
+/**
+ * The one line under the "Launch when Windows starts" setting.
+ *
+ * It states what Windows will actually do, and names the Task Manager case explicitly when it
+ * can: a login item the user switched off there reads as off, and the reason matters, so the
+ * hint explains it instead of implying the application was never registered.
+ */
+function startupHint(state: StartupSettingState | null): string {
+  if (!state) return 'Reading the Windows setting...'
+  if (!state.supported) return 'Only available on Windows.'
+  if (state.enabled) return 'Medieval Sticky Notes starts when you sign in to Windows.'
+  if (state.disabledByUser) {
+    return 'The Windows startup item is switched off (for example in Task Manager).'
+  }
+  return 'Medieval Sticky Notes will not start with Windows.'
 }
 
 /**
@@ -33,6 +51,14 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ note: LibraryNote; message: string } | null>(null)
+
+  // The one application-wide setting (Phase 9B3): whether Windows launches the app at sign-in.
+  // `null` means the state has not been read yet; `startupError` reports a failed read or a
+  // change Windows refused. The value shown is always the *effective* login-item state the
+  // main process reported - never a guess - so success is only ever shown once Windows confirms.
+  const [startup, setStartup] = useState<StartupSettingState | null>(null)
+  const [startupError, setStartupError] = useState<string | null>(null)
+  const [startupBusy, setStartupBusy] = useState(false)
 
   // The subscriptions below close over one stable function, so the *current* query is read
   // through a ref rather than by re-subscribing on every keystroke.
@@ -90,6 +116,76 @@ export default function Dashboard() {
       setBusy(false)
     }
   }, [])
+
+  /**
+   * Read the effective Windows login-item state. It is a fact about the operating system, so
+   * it is re-read rather than cached - the user can change it in Task Manager at any time.
+   */
+  const loadStartup = useCallback(async () => {
+    try {
+      const state = await window.startupApi.getState()
+      setStartup(state)
+      setStartupError(null)
+    } catch (failure) {
+      setStartupError(describe(failure))
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadStartup()
+  }, [loadStartup])
+
+  /**
+   * Re-read the login-item state when the window regains focus.
+   *
+   * The dashboard is a singleton that minimises rather than closing, so it never remounts:
+   * without this, a change the user made outside the app (for example in Task Manager) would
+   * leave the switch and its hint showing a stale state every time the window is brought back.
+   * Focus is the same signal the library already refreshes on, so the two settings always agree.
+   */
+  useEffect(() => {
+    const onFocus = () => void loadStartup()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [loadStartup])
+
+  /**
+   * Ask Windows to change the login item, then show only what it reports back.
+   *
+   * `change.accepted` is false whenever the machine refused the change, so the reply is the
+   * confirmation step: the switch follows the *effective* state it carries (not the requested
+   * one) and a refusal is explained instead of being shown as success. A failed IPC re-reads
+   * the state so the control can never be left showing something Windows is not doing.
+   */
+  const changeStartup = useCallback(
+    async (enabled: boolean) => {
+      setStartupBusy(true)
+      setStartupError(null)
+      try {
+        const change = await window.startupApi.setEnabled(enabled)
+        setStartup({
+          enabled: change.enabled,
+          supported: change.supported,
+          disabledByUser: change.disabledByUser
+        })
+        if (!change.accepted) {
+          setStartupError(change.error ?? 'Windows did not apply the change.')
+        }
+      } catch (failure) {
+        setStartupError(describe(failure))
+        void loadStartup()
+      } finally {
+        setStartupBusy(false)
+      }
+    },
+    [loadStartup]
+  )
+
+  /** Re-read the state after a failure, so the setting can be seen and tried again. */
+  const retryStartup = () => {
+    setStartupError(null)
+    void loadStartup()
+  }
 
   const create = () =>
     perform(async () => {
@@ -152,6 +248,41 @@ export default function Dashboard() {
             New note
           </button>
         </div>
+
+        {/* The one application-wide setting (Phase 9B3). It is a plain row in the dashboard, not
+            a settings page: the switch follows the effective Windows login-item state, and its
+            label says what Windows will actually do. The switch is absent off Windows, where
+            there is nothing to change. */}
+        <div className="dash-setting">
+          <div className="dash-setting__text">
+            <span className="dash-setting__label">Launch when Windows starts</span>
+            <span className="dash-setting__hint">{startupHint(startup)}</span>
+          </div>
+          {startup && startup.supported ? (
+            <button
+              type="button"
+              className={`dash-switch${startup.enabled ? ' is-on' : ''}`}
+              role="switch"
+              aria-checked={startup.enabled}
+              aria-label="Launch when Windows starts"
+              disabled={startupBusy}
+              onClick={() => void changeStartup(!startup.enabled)}
+            >
+              <span className="dash-switch__knob" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        {startupError ? (
+          <div className="dash-notice dash-notice--error" role="alert">
+            <p className="dash-notice__text">The startup setting could not be changed: {startupError}</p>
+            <div className="dash-notice__actions">
+              <button type="button" className="dash-button" disabled={startupBusy} onClick={retryStartup}>
+                Try again
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {error ? (
           <div className="dash-notice dash-notice--error" role="alert">

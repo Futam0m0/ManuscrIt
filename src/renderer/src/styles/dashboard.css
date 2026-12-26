@@ -113,6 +113,87 @@
   color: rgba(67, 48, 26, 0.72);
 }
 
+/* --- the startup setting --------------------------------------------------- */
+/* One row in the dashboard - the application-wide "Launch when Windows starts" setting
+   (Phase 9B3). It reuses the parchment tones and the same thin rule as the cards, and is
+   deliberately not a separate settings page. */
+
+.dash-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(122, 86, 45, 0.45);
+  border-radius: 3px;
+  background: rgba(255, 249, 231, 0.55);
+}
+
+.dash-setting__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-setting__label {
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-size: 14px;
+  font-weight: 700;
+  color: #4a3218;
+}
+
+.dash-setting__hint {
+  font-size: 12px;
+  color: rgba(67, 48, 26, 0.78);
+}
+
+.dash-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(122, 86, 45, 0.6);
+  border-radius: 12px;
+  background: rgba(255, 248, 225, 0.72);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.dash-switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #6b4a21;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.dash-switch.is-on {
+  background: #6b4a21;
+  border-color: #55391a;
+}
+
+.dash-switch.is-on .dash-switch__knob {
+  transform: translateX(22px);
+  background: #fdf3dd;
+}
+
+.dash-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dash-switch:focus-visible {
+  outline: 2px solid rgba(107, 74, 33, 0.75);
+  outline-offset: 2px;
+}
+
 /* --- buttons --------------------------------------------------------------- */
 
 .dash-button {
