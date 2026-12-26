@@ -49,6 +49,15 @@ const noteApi = {
   resizeEnd: (): void => {
     ipcRenderer.send('note:resize-end')
   },
+  /**
+   * Tell the main process that the user has pressed inside this note, so it can give the note
+   * the keyboard. A desktop note is a child of `Progman` and a click does not activate it by
+   * itself, so this is what makes real typing work; it is sent on a genuine pointer-down only,
+   * never on show, so opening a note still does not steal focus.
+   */
+  focus: (): void => {
+    ipcRenderer.send('note:focus')
+  },
   /** Rename this note (its id, and therefore its file, does not change). */
   rename: (title: string): Promise<NoteMeta | null> =>
     ipcRenderer.invoke('note:rename', { title }),

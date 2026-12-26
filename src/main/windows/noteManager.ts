@@ -20,6 +20,7 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import {
   attachToDesktop,
+  focusNoteWindow,
   getBoundsNative,
   moveByNative,
   setBoundsNative,
@@ -297,6 +298,20 @@ export function getState(noteId: string): NoteState | null {
 export function noteMeta(noteId: string): NoteMeta | null {
   const note = repository?.get(noteId)
   return note ? metaFor(note) : null
+}
+
+/**
+ * Give one note the keyboard, in response to a real click on it (Phase 8B).
+ *
+ * A desktop note is a child of `Progman`, so a click does not activate it and real keystrokes
+ * are lost; this hands the note to the proven Win32 focus sequence in `desktopIntegration.ts`.
+ * It is only ever called from the `note:focus` IPC, which the renderer sends on a genuine
+ * pointer-down inside the note - never on open or show - so it cannot steal focus by itself.
+ */
+export function focusNote(noteId: string): void {
+  const entry = windows.get(noteId)
+  if (!entry || entry.window.isDestroyed()) return
+  focusNoteWindow(hwndOf(entry))
 }
 
 /** Metadata for every known note, open or not. */

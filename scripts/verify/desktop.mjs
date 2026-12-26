@@ -358,6 +358,7 @@ async function sectionPersistence(app, { log, check }, ctx) {
 const NOTE_API_KEYS = [
   'close',
   'createNote',
+  'focus',
   'getState',
   'moveBy',
   'onState',

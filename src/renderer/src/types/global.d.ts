@@ -19,6 +19,8 @@ export interface NoteApi {
   resizeStart: (direction: ResizeDirection) => void
   resizeMove: (direction: ResizeDirection, dx: number, dy: number) => void
   resizeEnd: () => void
+  /** Give this note the keyboard in response to a real pointer-down inside it. */
+  focus: () => void
   rename: (title: string) => Promise<NoteMeta | null>
   setDisplayOnStartup: (value: boolean) => Promise<NoteMeta | null>
   /** Store the note's rich-text document as TipTap JSON. */

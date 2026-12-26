@@ -17,6 +17,7 @@ import {
   deleteNote,
   endResize,
   flushPending,
+  focusNote,
   getState,
   isResizeDirection,
   libraryNotes,
@@ -125,6 +126,15 @@ function registerNoteIpc(): void {
   ipcMain.on('note:resize-end', (event) => {
     const noteId = noteIdForEvent(event)
     if (noteId) endResize(noteId)
+  })
+
+  // Phase 8B: the user has pressed inside an exposed note, so give it the keyboard. A note is
+  // a child of the desktop and a click does not activate it on its own, so real keystrokes are
+  // otherwise lost. This is only sent on a genuine pointer-down inside the note, never on open
+  // or show - which is what keeps opening a note from stealing focus.
+  ipcMain.on('note:focus', (event) => {
+    const noteId = noteIdForEvent(event)
+    if (noteId) focusNote(noteId)
   })
 
   ipcMain.handle('note:rename', (event, payload: unknown) => {

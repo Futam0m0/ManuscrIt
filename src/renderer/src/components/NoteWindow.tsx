@@ -144,6 +144,18 @@ export default function NoteWindow() {
     }
   }, [paletteOpen])
 
+  // --- keyboard focus on a real press (Phase 8B) -----------------------------
+  // A note lives inside the Windows desktop window (`Progman`), so the OS does not activate it
+  // when it is clicked and real keystrokes would be lost even though the click reaches the
+  // renderer. The main process restores the keyboard focus with the proven Win32 sequence on
+  // hearing `noteApi.focus()`. This is the *capture* phase so the press still counts when a
+  // child - the title field, the writing-settings palette, a resize handle - stops the event
+  // from bubbling. It is sent on pointer-down only, never on show or open, so opening a note
+  // never steals focus and interacting with another window never reaches here at all.
+  const handleNotePointerDown = useCallback(() => {
+    window.noteApi.focus()
+  }, [])
+
   // --- dragging (the heading only) -------------------------------------------
   // The heading owns these handlers and nothing else does. A pointer-down on the text or
   // the formatting bar must place a caret or press a button, never start a window drag.
@@ -349,7 +361,7 @@ export default function NoteWindow() {
 
   return (
     <div className="stage">
-      <div className="note">
+      <div className="note" onPointerDownCapture={handleNotePointerDown}>
         <div
           className={`note__paper ${paperClasses(paper)}`}
           style={paperStyle}

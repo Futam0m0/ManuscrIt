@@ -69,7 +69,14 @@ const WS_CHILD = 0x40000000
 const WS_POPUP = 0x80000000
 const WS_VISIBLE = 0x10000000
 const WS_EX_LAYERED = 0x00080000 // required for Progman children to composite
-const WS_EX_NOACTIVATE = 0x08000000 // never steal focus from the user
+/**
+ * "Never take the keyboard when clicked". Phase 8B removed this from a note window: it is
+ * what stopped a real click from giving the note keyboard focus (the click reached the
+ * renderer but Windows never made the note active). It is kept here so a stale value written
+ * by an earlier build is explicitly cleared when a note is attached (see `attachToDesktop`).
+ * The "do not steal focus on show" requirement is met by `showInactive()` instead.
+ */
+const WS_EX_NOACTIVATE = 0x08000000
 const WS_EX_TOOLWINDOW = 0x00000080 // keep out of the taskbar / alt-tab
 const SWP_NOMOVE = 0x0002
 const SWP_NOSIZE = 0x0001
@@ -122,6 +129,14 @@ interface Win32 {
   IsWindow: (hwnd: Handle) => boolean
   GetLastError: () => number
   SetThreadDpiAwarenessContext: (context: Handle) => Handle
+  /** Phase 8B keyboard-focus primitives (see `focusNoteWindow`). */
+  GetForegroundWindow: () => Handle
+  SetForegroundWindow: (hwnd: Handle) => boolean
+  GetFocus: () => Handle
+  SetFocus: (hwnd: Handle) => Handle
+  GetWindowThreadProcessId: (hwnd: Handle, processIdOut: null) => number
+  GetCurrentThreadId: () => number
+  AttachThreadInput: (idAttach: number, idAttachTo: number, attach: number) => boolean
 }
 
 let win32: Win32 | null = null
@@ -179,6 +194,19 @@ function loadWin32(): Win32 {
     GetLastError: kernel32.func('uint32_t __stdcall GetLastError()'),
     SetThreadDpiAwarenessContext: user32.func(
       'intptr_t __stdcall SetThreadDpiAwarenessContext(intptr_t value)'
+    ),
+    // Phase 8B keyboard-focus primitives. `GetWindowThreadProcessId` is called with a null
+    // process-id out-pointer, which is allowed: only the owning thread id is wanted.
+    GetForegroundWindow: user32.func('void *__stdcall GetForegroundWindow()'),
+    SetForegroundWindow: user32.func('bool __stdcall SetForegroundWindow(void *hWnd)'),
+    GetFocus: user32.func('void *__stdcall GetFocus()'),
+    SetFocus: user32.func('void *__stdcall SetFocus(void *hWnd)'),
+    GetWindowThreadProcessId: user32.func(
+      'uint32_t __stdcall GetWindowThreadProcessId(void *hWnd, _Out_ uint32_t *lpdwProcessId)'
+    ),
+    GetCurrentThreadId: kernel32.func('uint32_t __stdcall GetCurrentThreadId()'),
+    AttachThreadInput: user32.func(
+      'bool __stdcall AttachThreadInput(uint32_t idAttach, uint32_t idAttachTo, int fAttach)'
     )
   } as unknown as Win32
 
@@ -346,13 +374,17 @@ export function attachToDesktop(nativeHandle: Buffer): DesktopAttachment {
       (style & ~BigInt(WS_POPUP)) | BigInt(WS_CHILD) | BigInt(WS_VISIBLE)
     )
 
-    // A child of Progman only composites on 24H2+ if it is layered, and it should
-    // never take focus or appear in the taskbar.
+    // A child of Progman only composites on 24H2+ if it is layered, and it should never
+    // appear in the taskbar (WS_EX_TOOLWINDOW). It is deliberately *not* WS_EX_NOACTIVATE:
+    // that style is exactly what stopped a real click from giving the note the keyboard
+    // (Phase 8A2), so it is cleared rather than set, and a stale value from an earlier build
+    // is removed too. Showing a note still must not steal focus - that is `showInactive()`'s
+    // job now, not a permanently non-activatable window's.
     const exStyle = toBig(api.GetWindowLongPtrW(hwnd, GWL_EXSTYLE))
     api.SetWindowLongPtrW(
       hwnd,
       GWL_EXSTYLE,
-      exStyle | BigInt(WS_EX_LAYERED) | BigInt(WS_EX_NOACTIVATE) | BigInt(WS_EX_TOOLWINDOW)
+      (exStyle & ~BigInt(WS_EX_NOACTIVATE)) | BigInt(WS_EX_LAYERED) | BigInt(WS_EX_TOOLWINDOW)
     )
 
     api.SetParent(hwnd, target.host)
@@ -497,4 +529,102 @@ export function setBoundsNative(
   }
 
   api.SetWindowPos(hwnd, null, px, py, Math.round(width), Math.round(height), SWP_NOZORDER | SWP_NOACTIVATE)
+}
+
+/** What {@link focusNoteWindow} managed to do, for logging and diagnostics. */
+export interface FocusResult {
+  /** True when the note's GUI thread now owns the keyboard focus. */
+  focused: boolean
+  /** Hex handle of the foreground window after the attempt (for diagnostics). */
+  foreground: string | null
+  error?: string
+}
+
+/**
+ * Give a note the keyboard, in response to a genuine click on it (Phase 8B).
+ *
+ * Why this is needed
+ * ------------------
+ * A note is a `WS_CHILD` of `Progman`. When the user clicks it, `WindowFromPoint` routes the
+ * mouse message to the note (so the renderer really receives the click), but the note lives
+ * *inside* the desktop window, so the click does not activate the note: with the old
+ * `WS_EX_NOACTIVATE` style it activated nothing at all, and even without it Windows would
+ * activate `Progman` (the desktop). Windows delivers real keystrokes to the **foreground /
+ * active** window only, so although the click reached the note, nothing the user typed ever
+ * did. Phase 8A2 proved that explicitly focusing the note - while it stays a `Progman` child -
+ * is what makes typing work (`SetForegroundWindow` + `SetFocus`), and that un-parenting the
+ * note is *not* required.
+ *
+ * The restriction this works around
+ * ---------------------------------
+ * `SetForegroundWindow` normally fails unless the calling process already owns the foreground.
+ * The documented way to lift that is `AttachThreadInput`: joining our input queue to the
+ * foreground window's thread for the duration of the call lets `SetForegroundWindow` and
+ * `SetFocus` succeed. The attachment is undone immediately afterwards, so the two threads are
+ * never left coupled. Nothing here changes the note's parent, its z-order or its styles, so the
+ * note stays a desktop child, behind normal windows, and never becomes always-on-top.
+ *
+ * This is only ever called in response to a real pointer-down inside an exposed note (see the
+ * `note:focus` IPC), never on show/open, so opening a note cannot steal focus.
+ *
+ * @param nativeHandle buffer returned by `BrowserWindow.getNativeWindowHandle()`
+ */
+export function focusNoteWindow(nativeHandle: Buffer): FocusResult {
+  if (!isSupported()) return { focused: false, foreground: null }
+
+  // Both are needed by the `finally` below, so they are declared before the `try`: our queue
+  // must be separated again on every path once it has been joined.
+  let api: Win32 | null = null
+  let currentThread = 0
+  let attachedThread = 0
+
+  try {
+    api = loadWin32()
+    const hwnd = bufferToHwnd(nativeHandle)
+    if (isNull(hwnd) || !api.IsWindow(hwnd)) {
+      return { focused: false, foreground: null, error: 'the note window is gone' }
+    }
+
+    currentThread = api.GetCurrentThreadId()
+    const foregroundBefore = api.GetForegroundWindow()
+
+    // Join the foreground thread's input queue (if it is a different one) so the two calls
+    // below are allowed to move the foreground and the keyboard focus to the note. Only when
+    // this actually succeeds is `attachedThread` set, so the `finally` below detaches exactly
+    // the thread it joined and never a thread that was not joined.
+    if (!isNull(foregroundBefore)) {
+      const foregroundThread = api.GetWindowThreadProcessId(foregroundBefore, null)
+      if (foregroundThread !== 0 && foregroundThread !== currentThread) {
+        if (api.AttachThreadInput(foregroundThread, currentThread, 1)) attachedThread = foregroundThread
+      }
+    }
+
+    api.SetForegroundWindow(hwnd)
+    api.SetFocus(hwnd)
+    // Read the focus while the queues are still joined; afterwards our queue is on its own
+    // again and `GetFocus` would report that queue's (empty) focus instead.
+    const focused = api.GetFocus()
+
+    // `SetForegroundWindow`/`SetFocus` were only *called*; `GetFocus` is the definitive check
+    // that the note actually holds the keyboard. A call that did not take effect is a failure,
+    // not a success, and is reported as such.
+    const foreground = hex(api.GetForegroundWindow())
+    return toBig(focused) === toBig(hwnd)
+      ? { focused: true, foreground }
+      : {
+          focused: false,
+          foreground,
+          error: 'the note did not take the keyboard focus'
+        }
+  } catch (error) {
+    return {
+      focused: false,
+      foreground: null,
+      error: error instanceof Error ? error.message : String(error)
+    }
+  } finally {
+    // Re-separate the queues whenever they were joined, even if one of the focus calls above
+    // threw, so the two threads are never left attached.
+    if (api && attachedThread !== 0) api.AttachThreadInput(attachedThread, currentThread, 0)
+  }
 }
