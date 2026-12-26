@@ -25,11 +25,9 @@ import {
   DEFAULT_PAPER_EDGE,
   DEFAULT_PAPER_MATERIAL,
   PAPER_DETAILS,
-  PAPER_DETAIL_IDS,
   PAPER_EDGE_OPTIONS,
   PAPER_EDGES,
   PAPER_MATERIALS,
-  isPaperDetailId,
   isPaperEdge,
   isPaperMaterial,
   normalizePaper,
@@ -106,7 +104,10 @@ test('the edge ids are unique and machine-safe', () => {
 /* ------------------------------------------------------------------- details */
 
 test('the five details are the approved ids and labels, all off by default', () => {
-  assert.deepEqual(PAPER_DETAIL_IDS, ['texture', 'fibres', 'ageing', 'depth', 'curl'])
+  assert.deepEqual(
+    PAPER_DETAILS.map((detail) => detail.id),
+    ['texture', 'fibres', 'ageing', 'depth', 'curl']
+  )
   assert.deepEqual(
     PAPER_DETAILS.map((detail) => detail.label),
     [
@@ -127,7 +128,7 @@ test('the five details are the approved ids and labels, all off by default', () 
 })
 
 test('every detail id is unique and machine-safe', () => {
-  assert.equal(new Set(PAPER_DETAIL_IDS).size, PAPER_DETAIL_IDS.length)
+  assert.equal(new Set(PAPER_DETAILS.map((detail) => detail.id)).size, PAPER_DETAILS.length)
   for (const detail of PAPER_DETAILS) {
     assert.match(detail.id, /^[a-z][a-z-]*$/, `${detail.id} is a safe css fragment`)
   }
@@ -138,17 +139,14 @@ test('every detail id is unique and machine-safe', () => {
 test('the guards accept exactly the closed vocabularies', () => {
   for (const material of PAPER_MATERIALS) assert.ok(isPaperMaterial(material.id))
   for (const edge of PAPER_EDGES) assert.ok(isPaperEdge(edge.id))
-  for (const detail of PAPER_DETAILS) assert.ok(isPaperDetailId(detail.id))
 
-  // A material is not an edge is not a detail, and nothing unknown slips through.
+  // A material is not an edge, and nothing unknown slips through.
   assert.equal(isPaperMaterial('vellum'), true)
   assert.equal(isPaperEdge('vellum'), false)
   assert.equal(isPaperMaterial('curled'), false)
-  assert.equal(isPaperDetailId('parchment'), false)
   for (const bad of [undefined, null, 42, true, {}, [], 'Parchment', 'foo/bar']) {
     assert.equal(isPaperMaterial(bad), false, `isPaperMaterial(${JSON.stringify(bad)} is false`)
     assert.equal(isPaperEdge(bad), false, `isPaperEdge(${JSON.stringify(bad)}) is false`)
-    assert.equal(isPaperDetailId(bad), false, `isPaperDetailId(${JSON.stringify(bad)}) is false`)
   }
 })
 
@@ -691,7 +689,6 @@ test('every exported vocabulary array is frozen at runtime', () => {
   assert.ok(Object.isFrozen(PAPER_EDGES), 'PAPER_EDGES is frozen')
   assert.ok(Object.isFrozen(PAPER_EDGE_OPTIONS), 'PAPER_EDGE_OPTIONS is frozen')
   assert.ok(Object.isFrozen(PAPER_DETAILS), 'PAPER_DETAILS is frozen')
-  assert.ok(Object.isFrozen(PAPER_DETAIL_IDS), 'PAPER_DETAIL_IDS is frozen')
 })
 
 test('every option object inside the vocabularies is frozen', () => {

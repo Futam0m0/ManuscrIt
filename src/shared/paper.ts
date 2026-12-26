@@ -134,11 +134,6 @@ export const PAPER_DETAILS: readonly PaperDetailOption[] = Object.freeze([
   Object.freeze<PaperDetailOption>({ id: 'curl', label: 'Curled Corners' })
 ])
 
-/** The detail ids alone, in the same order, for iteration that needs no labels. */
-export const PAPER_DETAIL_IDS: readonly PaperDetailId[] = Object.freeze(
-  PAPER_DETAILS.map((detail) => detail.id)
-)
-
 /* ------------------------------------------------------------------- persistence */
 
 /**
@@ -223,11 +218,6 @@ export function isPaperMaterial(value: unknown): value is PaperMaterialId {
 /** True when `value` is one of the four edges the app can paint. */
 export function isPaperEdge(value: unknown): value is PaperEdgeId {
   return typeof value === 'string' && PAPER_EDGES.some((option) => option.id === value)
-}
-
-/** True when `value` is one of the five detail ids. */
-export function isPaperDetailId(value: unknown): value is PaperDetailId {
-  return typeof value === 'string' && PAPER_DETAILS.some((option) => option.id === value)
 }
 
 /** A detail switch is only ever a real boolean; anything else is "off". */
