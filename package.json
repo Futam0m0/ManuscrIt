@@ -1,7 +1,7 @@
 {
   "name": "medieval-sticky-notes",
   "version": "0.1.0",
-  "description": "Medieval Sticky Notes - a Windows desktop sticky-note application with a medieval parchment appearance: frameless parchment notes living on the desktop layer behind icons and application windows, rich-text editing, local persistence, and a dashboard for browsing the note library.",
+  "description": "ManuscrIt - a Windows desktop sticky-note application with a medieval manuscript appearance: frameless parchment notes living on the desktop layer behind icons and application windows, rich-text editing, local persistence, and a dashboard for browsing the note library.",
   "author": "Futam0m0",
   "license": "MIT",
   "private": true,
@@ -43,7 +43,7 @@
   },
   "build": {
     "appId": "com.electron.medieval-sticky-notes",
-    "productName": "Medieval Sticky Notes",
+    "productName": "ManuscrIt",
     "directories": {
       "output": "dist"
     },

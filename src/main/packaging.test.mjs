@@ -49,8 +49,10 @@ test('the production allow-list is explicit and covers every runtime entry point
 
 test('the Windows NSIS target and application identity are preserved', async () => {
   const pkg = await readJson('package.json')
+  // The stable technical identity (appId) is unchanged; only the user-facing product name
+  // became ManuscrIt in Phase 12, so the executable and shortcut are now named ManuscrIt.
   assert.equal(pkg.build.appId, 'com.electron.medieval-sticky-notes')
-  assert.equal(pkg.build.productName, 'Medieval Sticky Notes')
+  assert.equal(pkg.build.productName, 'ManuscrIt')
   assert.deepEqual(pkg.build.win.target, ['nsis'])
   assert.equal(pkg.build.directories.output, 'dist')
 })
