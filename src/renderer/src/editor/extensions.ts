@@ -26,7 +26,7 @@ import type { IlluminatedInitialsStyle } from '../../../shared/noteFile'
 // and does no extension guessing. Nothing else in the app needs the extension, and Vite
 // and `tsc` both resolve an explicit `.ts` specifier happily.
 import { DEFAULT_INITIALS } from '../../../shared/illuminatedInitials.ts'
-import { IlluminatedInitials } from './illuminatedInitials.ts'
+import { IlluminatedInitials, type InitialArtwork } from './illuminatedInitials.ts'
 
 /** Everything a caller may vary per editor. All of it has a sensible default. */
 export interface EditorExtensionOptions {
@@ -37,6 +37,14 @@ export interface EditorExtensionOptions {
    * editor being rebuilt (which would throw the caret away mid-sentence).
    */
   getInitials?: () => IlluminatedInitialsStyle
+  /**
+   * Resolve the artwork URL to draw for a letter and treatment.
+   *
+   * Passed in rather than imported, so this module and the plugin stay free of any asset
+   * import and a plain Node test can load them. The renderer supplies the real mapping
+   * (`../illuminatedInitialAssets.ts`); the default draws nothing.
+   */
+  getArtwork?: InitialArtwork
 }
 
 /** Build a fresh extension list. A new one is needed per editor instance. */
@@ -58,7 +66,8 @@ export function createEditorExtensions(options: EditorExtensionOptions = {}): Ex
     // The decorative first letter: a decoration, not text, so it can never alter the
     // document that is written to disk.
     IlluminatedInitials.configure({
-      getInitials: options.getInitials ?? (() => DEFAULT_INITIALS)
+      getInitials: options.getInitials ?? (() => DEFAULT_INITIALS),
+      getArtwork: options.getArtwork ?? (() => null)
     })
   ]
 }

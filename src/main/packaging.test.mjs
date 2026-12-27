@@ -123,4 +123,17 @@ test('a built out/ directory holds exactly what the allow-list packages', async 
   assert.equal(textures.length, 4, `expected 4 paper textures, found ${textures.length}`)
   const fonts = assets.filter((name) => /\.(woff2?|ttf|otf)$/.test(name))
   assert.ok(fonts.length >= 14, `expected the bundled font files, found ${fonts.length}`)
+
+  // The illuminated-initial alphabet: 26 letters x 4 treatments = 104 SVGs. The renderer
+  // reaches them through the `import.meta.glob` in `illuminatedInitialAssets.ts`, so Vite
+  // emits all 104 into out/renderer/assets - inside the allow-list - and no copy step is
+  // needed for a packaged build to resolve them.
+  const initials = assets.filter((name) => name.endsWith('.svg'))
+  assert.equal(initials.length, 104, `expected the 104 illuminated initials, found ${initials.length}`)
+  for (const sample of ['A-red-gold', 'H-blue-gold', 'M-green-gold', 'Z-gold']) {
+    assert.ok(
+      initials.some((name) => name.startsWith(`${sample}-`)),
+      `${sample} is emitted as a packaged renderer asset`
+    )
+  }
 })

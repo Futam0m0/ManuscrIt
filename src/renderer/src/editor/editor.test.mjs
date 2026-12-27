@@ -602,27 +602,52 @@ test('a document with no content at all is repaired into a usable empty paragrap
 
 /* --- illuminated initials --------------------------------------------------- */
 /*
- * The initial is a ProseMirror *decoration*: it wraps the character the user typed in a
- * `<span>` at render time and never enters the document. The tests below therefore always
- * check two things at once - what the view draws, and that the JSON is untouched.
+ * The initial is a ProseMirror *decoration*: at render time it floats the approved artwork
+ * beside the paragraph as an `<img>` and hides - font-size 0 - the very character the user
+ * typed, which stays in the document. Nothing about it is ever written to the JSON. The
+ * tests below therefore always check two things at once: what the view draws, and that the
+ * JSON is untouched.
+ *
+ * The plugin never imports the artwork itself; it is handed a `getArtwork` lookup, which is
+ * what the renderer fills with Vite-resolved asset URLs. Here the tests inject their own
+ * deterministic lookup, so they can assert that the right file was asked for without needing
+ * Vite's asset pipeline (which plain Node cannot run). The real asset names are covered,
+ * straight from disk, in `illuminatedInitialAssets.test.mjs`.
  */
+
+/** The artwork lookup the tests inject: a stable, predictable URL per letter and treatment. */
+function testArtwork(letter, treatment) {
+  return `/bundled-initials/${letter.toUpperCase()}-${treatment}.svg`
+}
 
 /** An editor whose initial settings can be changed while it is alive. */
 function editorWithInitials(content, initials = DEFAULT_INITIALS) {
   const settings = { current: initials }
   const editor = new Editor({
-    extensions: createEditorExtensions({ getInitials: () => settings.current }),
+    extensions: createEditorExtensions({
+      getInitials: () => settings.current,
+      getArtwork: testArtwork
+    }),
     content: content ?? createEmptyDoc()
   })
   editors.push(editor)
   return { editor, settings }
 }
 
-/** Every illuminated initial the view is actually drawing, in document order. */
+/** Every illuminated initial the view is drawing, in document order. */
 function initialsIn(editor) {
-  return [...editor.view.dom.querySelectorAll('.illuminated-initial')].map((span) => ({
+  return [...editor.view.dom.querySelectorAll('img.illuminated-initial')].map((img) => ({
+    letter: img.getAttribute('data-initial'),
+    // ProseMirror tags its own widget wrapper; only *our* classes are under test here.
+    classes: [...img.classList].filter((name) => !name.startsWith('ProseMirror')).join(' '),
+    src: img.getAttribute('src')
+  }))
+}
+
+/** The letters the view keeps in the document, hidden behind their artwork. */
+function hiddenLetters(editor) {
+  return [...editor.view.dom.querySelectorAll('.illuminated-initial__letter')].map((span) => ({
     letter: span.getAttribute('data-initial'),
-    classes: span.className,
     text: span.textContent
   }))
 }
@@ -638,10 +663,10 @@ test('the first letter of the note is drawn as an illuminated initial', () => {
 
   assert.equal(initials.length, 1)
   assert.equal(initials[0].letter, 'H')
-  assert.equal(initials[0].text, 'H', 'the span holds the letter itself, nothing else')
-  assert.ok(initials[0].classes.includes('illuminated-initial--red-gold'))
-  assert.ok(initials[0].classes.includes('illuminated-initial--medium'))
-  assert.ok(initials[0].classes.includes('illuminated-initial--medievalsharp'))
+  assert.equal(initials[0].src, '/bundled-initials/H-red-gold.svg', 'the red-gold H artwork')
+  assert.equal(initials[0].classes, 'illuminated-initial illuminated-initial--red-gold')
+  // The letter itself stays in the document, hidden, so the text is still editable/copyable.
+  assert.deepEqual(hiddenLetters(editor), [{ letter: 'H', text: 'H' }])
 })
 
 test('the initial is a rendering: the stored document is exactly what was typed', () => {
@@ -784,7 +809,7 @@ test('deleting the whole note leaves no decoration behind', () => {
   assert.deepEqual(initialsIn(editor), [])
 })
 
-test('changing the appearance redraws the initial without touching the text', () => {
+test('changing the treatment redraws a different artwork without touching the text', () => {
   const typed = docFromText('Hear ye, hear ye')
   const { editor, settings } = editorWithInitials(typed)
 
@@ -798,9 +823,8 @@ test('changing the appearance redraws the initial without touching the text', ()
 
   const initials = initialsIn(editor)
   assert.equal(initials.length, 1)
-  assert.ok(initials[0].classes.includes('illuminated-initial--blue-gold'))
-  assert.ok(initials[0].classes.includes('illuminated-initial--large'))
-  assert.ok(initials[0].classes.includes('illuminated-initial--im-fell-english'))
+  assert.equal(initials[0].classes, 'illuminated-initial illuminated-initial--blue-gold')
+  assert.equal(initials[0].src, '/bundled-initials/H-blue-gold.svg', 'the blue-gold H artwork')
   assert.deepEqual(json(editor.getJSON()), json(typed), 'the document did not move')
 })
 
@@ -893,37 +917,35 @@ test('two editors keep their own initial settings, independently', () => {
     mode: 'off'
   })
 
-  assert.ok(initialsIn(first.editor)[0].classes.includes('illuminated-initial--green-gold'))
-  assert.ok(initialsIn(first.editor)[0].classes.includes('illuminated-initial--small'))
+  assert.equal(
+    initialsIn(first.editor)[0].classes,
+    'illuminated-initial illuminated-initial--green-gold'
+  )
+  assert.equal(initialsIn(first.editor)[0].src, '/bundled-initials/H-green-gold.svg')
   assert.deepEqual(initialsIn(second.editor), [])
+  assert.equal(renderedText(first.editor), 'Hear ye', 'both keep their own text, untouched')
+  assert.equal(renderedText(second.editor), 'Hear ye')
 })
 
 test('the classes the editor draws are the ones the stylesheet paints', async () => {
   const css = await readFile(new URL('../styles/editor.css', import.meta.url), 'utf8')
 
+  // The artwork `<img>` is floated and fixed-height: this is the drop-cap contract, and it
+  // is the only rule the shared class name depends on. The treatment class it also carries
+  // is a marker, not a paint: the colours live in the artwork now, not the stylesheet.
   assert.ok(css.includes('.illuminated-initial {'), 'the base rule exists')
-  for (const treatment of INITIALS_TREATMENTS) {
-    assert.ok(
-      css.includes(`.illuminated-initial--${treatment.id}`),
-      `${treatment.id} is painted by the stylesheet`
-    )
-    assert.ok(
-      css.toLowerCase().includes(treatment.colour.toLowerCase()),
-      `${treatment.id}'s colour is in the stylesheet`
-    )
-    assert.ok(
-      css.toLowerCase().includes(treatment.accent.toLowerCase()),
-      `${treatment.id}'s accent is in the stylesheet`
-    )
-  }
-  for (const size of INITIALS_SIZES) {
-    assert.ok(css.includes(`.illuminated-initial--${size.id}`), `${size.id} is painted`)
-  }
-  for (const face of INITIALS_FACES) {
-    assert.ok(css.includes(`.illuminated-initial--${face.id}`), `${face.id} is painted`)
-  }
+  const base = css.slice(css.indexOf('.illuminated-initial {'))
+  assert.match(base, /float:\s*left/, 'the initial floats so the text wraps around it')
+  assert.match(base, /height:\s*60px/, 'the initial is drawn at a fixed 60px height')
+  assert.match(base, /width:\s*auto/, 'its width follows the artwork, so it is never stretched')
 
-  // And what the vocabulary tells the editor to draw really is what the stylesheet names.
+  // The typed letter stays in the document but is drawn invisibly behind the artwork.
+  assert.ok(css.includes('.illuminated-initial__letter {'), 'the hidden letter rule exists')
+  const letter = css.slice(css.indexOf('.illuminated-initial__letter {'))
+  assert.match(letter, /font-size:\s*0/, 'the typed letter is hidden, not removed')
+
+  // And what the vocabulary tells the editor to draw really is what the stylesheet names:
+  // the base class is painted, and the treatment class is the marker the editor adds.
   for (const treatment of INITIALS_TREATMENTS) {
     for (const size of INITIALS_SIZES) {
       for (const face of INITIALS_FACES) {
@@ -933,9 +955,11 @@ test('the classes the editor draws are the ones the stylesheet paints', async ()
           size: size.id,
           face: face.id
         })
-        for (const name of classes.split(' ')) {
-          assert.ok(css.includes(`.${name}`), `${name} is painted by the stylesheet`)
-        }
+        assert.equal(classes, `illuminated-initial illuminated-initial--${treatment.id}`)
+        assert.ok(css.includes('.illuminated-initial '), 'the base class is painted')
+        // No size or face class is drawn any more, so none may linger in the stylesheet.
+        assert.equal(css.includes(`.illuminated-initial--${size.id}`), false)
+        assert.equal(css.includes(`.illuminated-initial--${face.id}`), false)
       }
     }
   }

@@ -17,8 +17,12 @@
  *
  *  - the **mode**, which chooses whether one letter is decorated, one per paragraph, or
  *    none at all,
- *  - the **colour treatment**, drawn from the same manuscript palette as the ink, and
- *  - the **appearance**, i.e. a size preset and one of the bundled decorative faces.
+ *  - the **colour treatment**, which selects one of the four approved artwork variants
+ *    (red-gold, blue-gold, green-gold and gold), and
+ *  - the **appearance** - a size preset and one of the bundled decorative faces. These were
+ *    the pre-artwork way of drawing the initial. They no longer affect the rendering (the
+ *    artwork fixes both the letterform and the height), but a saved note still carries them,
+ *    so they are kept, validated and written back untouched rather than dropped.
  */
 
 import type {
@@ -72,6 +76,30 @@ export const INITIALS_TREATMENTS: readonly InitialsTreatmentOption[] = [
   { id: 'gold', label: 'Gold', colour: '#8a6a1f', accent: '#6b4f13' }
 ]
 
+/* ---------------------------------------------------------------- the alphabet */
+
+/**
+ * The letters the approved artwork supplies, in order.
+ *
+ * Every letter here is drawn in each of the four treatments, so the collection is 26 x 4 =
+ * 104 files. A note's first meaningful character is illuminated only when it is one of
+ * these letters (see {@link collectInitialLetters}).
+ */
+export const INITIALS_LETTERS: readonly string[] = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+
+/**
+ * The file name of the approved artwork for one letter and treatment, e.g.
+ * `A-red-gold.svg`.
+ *
+ * The letter is upper-cased first, so a note that opens with a lowercase `a` resolves to the
+ * same `A` artwork. This is only the *name*; mapping it to a bundled URL is the renderer's
+ * job (see `src/renderer/src/illuminatedInitialAssets.ts`), which keeps this module free of
+ * any asset import.
+ */
+export function initialArtworkName(letter: string, treatment: InitialsTreatment): string {
+  return `${letter.toUpperCase()}-${treatment}.svg`
+}
+
 /* ---------------------------------------------------------------- sizes and faces */
 
 export interface InitialsSizeOption {
@@ -80,11 +108,11 @@ export interface InitialsSizeOption {
 }
 
 /**
- * Size presets. Deliberately a short list: three readable steps, from "a little larger
- * than the text" to "clearly an initial" - never an oversized drop-cap.
+ * Size presets, left over from the pre-artwork rendering.
  *
- * The actual scale lives in `styles/editor.css`, as `font-size` on the three
- * `illuminated-initial--<size>` classes.
+ * The approved artwork is drawn at one fixed height (60 CSS pixels), so the size no longer
+ * changes what is painted. The list survives only so a saved note's `size` is still
+ * recognised and written back unchanged - dropping it would silently rewrite existing notes.
  */
 export const INITIALS_SIZES: readonly InitialsSizeOption[] = [
   { id: 'small', label: 'Small' },
@@ -98,12 +126,10 @@ export interface InitialsFaceOption {
 }
 
 /**
- * Decorative faces for the initial. Only fonts the application already bundles are
- * offered; the readable Georgia default is deliberately not among them, because an
- * initial is meant to be decorative.
+ * Decorative faces, left over from the pre-artwork rendering.
  *
- * The `id` is also the `NOTE_FONTS` id, and the CSS class `illuminated-initial--<face>`
- * applies the matching `font-family`, so no font stack is stored here.
+ * The artwork carries its own lettering, so the face no longer changes what is painted. Like
+ * {@link INITIALS_SIZES} it survives only so a saved note's `face` round-trips untouched.
  */
 export const INITIALS_FACES: readonly InitialsFaceOption[] = [
   { id: 'medievalsharp', label: 'MedievalSharp' },
@@ -198,14 +224,14 @@ export function withInitials(style: NoteStyle | undefined, value: unknown): Note
 
 /* ---------------------------------------------------------------- the decoration */
 
-/** The CSS classes that paint one set of settings. Mirrors `styles/editor.css`. */
+/**
+ * The CSS classes that paint one set of settings. Mirrors `styles/editor.css`.
+ *
+ * Only the treatment survives as a class: the artwork itself carries the size, the lettering
+ * and the colours, so a size or face class would have nothing to paint.
+ */
 export function initialsClasses(config: IlluminatedInitialsStyle): string {
-  return [
-    'illuminated-initial',
-    `illuminated-initial--${config.treatment}`,
-    `illuminated-initial--${config.size}`,
-    `illuminated-initial--${config.face}`
-  ].join(' ')
+  return `illuminated-initial illuminated-initial--${config.treatment}`
 }
 
 /** One letter to decorate, addressed by its ProseMirror positions. */
@@ -245,16 +271,27 @@ function isTextBlock(node: TipTapNode): boolean {
   return node.type === 'paragraph'
 }
 
+/** The only characters that may be illuminated: an ASCII letter, upper or lower case. */
+const ILLUMINABLE_LETTER = /^[A-Za-z]$/
+
 /**
- * The first *visible* character of a paragraph, with its positions.
+ * The first *illuminable* character of a paragraph, with its positions.
  *
- * Leading whitespace is skipped, and a paragraph that holds no visible character at all -
- * an empty one, or one made of spaces - yields `null` so it can never produce a broken
- * decoration. A `hardBreak` is stepped over rather than decorated.
+ * The rule is: skip leading whitespace and leading punctuation (quotation marks, brackets,
+ * dashes and the like), then look at what is left. If that first meaningful character is an
+ * ASCII letter, it is the one to illuminate - the punctuation that preceded it stays in the
+ * document, untouched. If it is anything else - a digit, a symbol, an emoji, or a letter
+ * outside ASCII - nothing is illuminated, and no *later* letter is picked up either: an
+ * initial only ever belongs to the true first meaningful character.
+ *
+ * So `"Once` decorates the `O`, while `123 ABC` and `★ Welcome` decorate nothing.
+ *
+ * A paragraph with no meaningful character at all - an empty one, or one of only spaces and
+ * punctuation - yields `null`, so it can never produce a broken decoration. A `hardBreak` is
+ * stepped over rather than decorated.
  *
  * A character is read as a whole *code point*, not as one UTF-16 unit, so the two halves of
- * an astral character (an emoji, say) are never decorated separately - that would paint
- * half a glyph.
+ * an astral character (an emoji, say) are never split apart while it is being classified.
  */
 function firstLetterIn(block: TipTapNode, contentStart: number): InitialLetter | null {
   let position = contentStart
@@ -267,10 +304,15 @@ function firstLetterIn(block: TipTapNode, contentStart: number): InitialLetter |
     let index = 0
     while (index < text.length) {
       const character = String.fromCodePoint(text.codePointAt(index) as number)
-      if (!/\s/u.test(character)) {
-        return { from: position + index, to: position + index + character.length, letter: character }
+      const width = character.length
+      // Whitespace and punctuation are stepped over without deciding anything: they stay in
+      // the text, and the first character that is neither is the one that counts.
+      if (!/\s/u.test(character) && !/\p{P}/u.test(character)) {
+        return ILLUMINABLE_LETTER.test(character)
+          ? { from: position + index, to: position + index + width, letter: character }
+          : null
       }
-      index += character.length
+      index += width
     }
     position += text.length
   }

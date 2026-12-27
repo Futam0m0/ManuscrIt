@@ -1,11 +1,6 @@
 import { useEditorState, type Editor } from '@tiptap/react'
 import type { CSSProperties, MouseEvent, PointerEvent } from 'react'
-import {
-  INITIALS_FACES,
-  INITIALS_MODES,
-  INITIALS_SIZES,
-  INITIALS_TREATMENTS
-} from '../../../shared/illuminatedInitials'
+import { INITIALS_MODES, INITIALS_TREATMENTS } from '../../../shared/illuminatedInitials'
 import type { IlluminatedInitialsStyle } from '../../../shared/noteFile'
 import { PAPER_MATERIALS, type PaperAppearance, type PaperMaterialId } from '../../../shared/paper'
 import {
@@ -15,6 +10,7 @@ import {
   readFormatting,
   sameFormatting
 } from '../../../shared/richText'
+import { initialArtworkUrl } from '../illuminatedInitialAssets'
 import { PAPER_TEXTURE_URLS } from '../paperTextures'
 import { setMaterial } from '../paperAppearance'
 
@@ -35,8 +31,8 @@ import { setMaterial } from '../paperAppearance'
  *    set the *selection's* own colour, stored as a `color` mark on the selected text. Applying
  *    one never disturbs the other.
  *  - **Illuminated initials** changes only how the first letter is *drawn*
- *    (`style.illuminatedInitials`); it never touches a character. The appearance lists are
- *    hidden while the mode is "None", because they would have nothing to act on.
+ *    (`style.illuminatedInitials`); it never touches a character. The colour-treatment list
+ *    is hidden while the mode is "None", because it would have nothing to act on.
  *  - **Paper material** offers the four bundled sheets. Selecting one updates the note at once
  *    and is persisted through the existing material-only `noteApi.setPaper()`.
  *
@@ -107,8 +103,6 @@ export function QuillPalette({
   })
 
   const noteInk = inkByHex(inkColour)?.hex ?? DEFAULT_INK_HEX
-  const treatment =
-    INITIALS_TREATMENTS.find((option) => option.id === initials.treatment) ?? INITIALS_TREATMENTS[0]
 
   /**
    * Keep every press that lands in the palette to itself.
@@ -198,8 +192,8 @@ export function QuillPalette({
 
       {/* --- B. illuminated initials ------------------------------------------- */}
       {/* The illuminated initial only ever changes how the first letter is *drawn*, so these
-          controls never touch the document text. The appearance lists are hidden while the
-          mode is "None", because they would have nothing to act on. */}
+          controls never touch the document text. The colour treatment is hidden while the mode
+          is "None", because it would have nothing to act on. */}
       <div className="quill-palette__section">
         <p className="quill-palette__heading">Illuminated initials</p>
         <div
@@ -207,16 +201,16 @@ export function QuillPalette({
           role="group"
           aria-label="Illuminated initial"
         >
-          <span
-            className="format-toolbar__initial-preview"
-            style={
-              initials.mode === 'off'
-                ? undefined
-                : { color: treatment.colour, borderColor: treatment.accent }
-            }
-            aria-hidden="true"
-          >
-            {initials.mode === 'off' ? '\u2014' : 'A'}
+          <span className="format-toolbar__initial-preview" aria-hidden="true">
+            {initials.mode === 'off' ? (
+              '\u2014'
+            ) : (
+              <img
+                className="format-toolbar__initial-preview-art"
+                src={initialArtworkUrl('A', initials.treatment) ?? undefined}
+                alt=""
+              />
+            )}
           </span>
           <label className="format-toolbar__field">
             <span className="format-toolbar__label">Initial</span>
@@ -256,48 +250,6 @@ export function QuillPalette({
                   }
                 >
                   {INITIALS_TREATMENTS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="format-toolbar__field">
-                <select
-                  className={INITIALS_SELECT}
-                  aria-label="Initial size"
-                  title="How large the illuminated initial is drawn"
-                  value={initials.size}
-                  onChange={(event) =>
-                    onInitialsChange({
-                      ...initials,
-                      size: event.target.value as IlluminatedInitialsStyle['size']
-                    })
-                  }
-                >
-                  {INITIALS_SIZES.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="format-toolbar__field">
-                <select
-                  className={INITIALS_SELECT}
-                  aria-label="Initial lettering"
-                  title="Decorative face for the illuminated initial"
-                  value={initials.face}
-                  onChange={(event) =>
-                    onInitialsChange({
-                      ...initials,
-                      face: event.target.value as IlluminatedInitialsStyle['face']
-                    })
-                  }
-                >
-                  {INITIALS_FACES.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.label}
                     </option>

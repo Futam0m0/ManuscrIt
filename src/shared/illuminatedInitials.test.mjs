@@ -17,10 +17,12 @@ import assert from 'node:assert/strict'
 import {
   DEFAULT_INITIALS,
   INITIALS_FACES,
+  INITIALS_LETTERS,
   INITIALS_MODES,
   INITIALS_SIZES,
   INITIALS_TREATMENTS,
   collectInitialLetters,
+  initialArtworkName,
   initialsClasses,
   initialsFromStyle,
   normalizeInitials,
@@ -73,6 +75,32 @@ test('the three coloured treatments are gilded with the palette gold', () => {
   const gold = INITIALS_TREATMENTS.find((treatment) => treatment.id === 'gold')
   assert.equal(gold.colour, [...golds][0])
   assert.notEqual(gold.accent, gold.colour)
+})
+
+/* --------------------------------------------------------------- the alphabet */
+
+test('the alphabet names all 26 letters the artwork supplies, A to Z', () => {
+  assert.equal(INITIALS_LETTERS.length, 26)
+  assert.equal(new Set(INITIALS_LETTERS).size, 26)
+  assert.equal(INITIALS_LETTERS.join(''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+})
+
+test('the artwork file is named after the upper-cased letter and the treatment', () => {
+  assert.equal(initialArtworkName('a', 'red-gold'), 'A-red-gold.svg')
+  assert.equal(initialArtworkName('Z', 'gold'), 'Z-gold.svg')
+  // Every letter, in every treatment, and lower-case input resolving to the upper-case file.
+  for (const letter of INITIALS_LETTERS) {
+    for (const treatment of INITIALS_TREATMENTS) {
+      assert.equal(
+        initialArtworkName(letter.toLowerCase(), treatment.id),
+        `${letter}-${treatment.id}.svg`
+      )
+      assert.equal(
+        initialArtworkName(letter, treatment.id),
+        `${letter}-${treatment.id}.svg`
+      )
+    }
+  }
 })
 
 /* --------------------------------------------------------------- sizes and faces */
@@ -247,21 +275,28 @@ test('an unusable value leaves the note with usable settings rather than an erro
 
 /* ---------------------------------------------------------------- the decoration */
 
-test('the classes name every setting that paints the initial', () => {
+test('the classes name the treatment that selects the artwork', () => {
   assert.equal(
     initialsClasses({ mode: 'note', treatment: 'gold', size: 'small', face: 'im-fell-english' }),
-    'illuminated-initial illuminated-initial--gold illuminated-initial--small illuminated-initial--im-fell-english'
+    'illuminated-initial illuminated-initial--gold'
   )
 })
 
-test('every treatment, size and face has a class of its own', () => {
+test('every treatment has a class of its own, and no size or face class is drawn', () => {
   for (const treatment of INITIALS_TREATMENTS) {
     for (const size of INITIALS_SIZES) {
       for (const face of INITIALS_FACES) {
-        const classes = initialsClasses({ mode: 'note', treatment: treatment.id, size: size.id, face: face.id })
-        assert.ok(classes.includes(`illuminated-initial--${treatment.id}`))
-        assert.ok(classes.includes(`illuminated-initial--${size.id}`))
-        assert.ok(classes.includes(`illuminated-initial--${face.id}`))
+        const classes = initialsClasses({
+          mode: 'note',
+          treatment: treatment.id,
+          size: size.id,
+          face: face.id
+        })
+        assert.equal(classes, `illuminated-initial illuminated-initial--${treatment.id}`)
+        // The artwork carries the size and the lettering, so those two class names would have
+        // nothing left to paint and must not be drawn any more.
+        assert.equal(classes.includes(`illuminated-initial--${size.id}`), false)
+        assert.equal(classes.includes(`illuminated-initial--${face.id}`), false)
       }
     }
   }
@@ -441,9 +476,50 @@ test('marks do not move the initial', () => {
   assert.deepEqual(collectInitialLetters(marked, 'note'), [{ from: 1, to: 2, letter: 'H' }])
 })
 
-test('an astral character is decorated as one whole character', () => {
-  const found = collectInitialLetters(doc(paragraph('\u{1F642} Hear ye')), 'note')
-  assert.deepEqual(found, [{ from: 1, to: 3, letter: '\u{1F642}' }])
+test('a lower-case opening letter is illuminated, and points at the character typed', () => {
+  const found = collectInitialLetters(doc(paragraph('manuscript')), 'note')
+  // The decoration wraps the lower-case letter the user typed; only the *artwork* is the
+  // upper-case `M`, which the renderer resolves from this same character.
+  assert.deepEqual(found, [{ from: 1, to: 2, letter: 'm' }])
+})
+
+test('leading punctuation and quotation marks are stepped over, not decorated', () => {
+  // The mark stays in the document; the first letter after it is the one illuminated.
+  assert.deepEqual(collectInitialLetters(doc(paragraph('"Once upon a time"')), 'note'), [
+    { from: 2, to: 3, letter: 'O' }
+  ])
+  assert.deepEqual(collectInitialLetters(doc(paragraph('\u2014Once upon a time')), 'note'), [
+    { from: 2, to: 3, letter: 'O' }
+  ])
+  assert.deepEqual(collectInitialLetters(doc(paragraph('(Once upon a time)')), 'note'), [
+    { from: 2, to: 3, letter: 'O' }
+  ])
+  // Several marks in a row are all stepped over.
+  assert.deepEqual(collectInitialLetters(doc(paragraph('\u201c\u2014 (Once')), 'note'), [
+    { from: 5, to: 6, letter: 'O' }
+  ])
+})
+
+test('a digit, symbol or emoji opening the note blocks any later letter', () => {
+  // An initial belongs to the *first* meaningful character; if that character is not a
+  // letter, the note is simply not illuminated - a later word is never promoted instead.
+  for (const text of ['123 ABC', '\u2605 Welcome', '\u{1F600} Hello', '42 oats', '\u20ac 5 each']) {
+    assert.deepEqual(collectInitialLetters(doc(paragraph(text)), 'note'), [], text)
+    assert.deepEqual(collectInitialLetters(doc(paragraph(text)), 'paragraph'), [], text)
+  }
+})
+
+test('a letter outside ASCII does not block, but is not illuminated either', () => {
+  // A non-ASCII letter is still "meaningful", so it decides the question - and the answer is
+  // "not illuminable", so nothing is decorated and no later letter is picked up.
+  assert.deepEqual(collectInitialLetters(doc(paragraph('\u00c9tude')), 'note'), [])
+  assert.deepEqual(collectInitialLetters(doc(paragraph('\u4e00 hears')), 'note'), [])
+})
+
+test('an astral character is classified as one whole character, not split', () => {
+  // The two halves of the emoji must never be read apart, or the second half could be
+  // mistaken for a surrogate "letter"; either way the paragraph decorates nothing.
+  assert.deepEqual(collectInitialLetters(doc(paragraph('\u{1F642} Hear ye')), 'note'), [])
 })
 
 test('the letters are returned in document order', () => {

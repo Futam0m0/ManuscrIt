@@ -31,9 +31,11 @@
  *    selection colour can be removed without changing the note.
  *
  *  Section 5 - illuminated initials.
- *    The modes (off / note / paragraph), the four colour treatments, the three sizes and the
- *    three decorative faces render and persist, on a multi-paragraph note that also holds a
- *    list; a chosen appearance survives closing and reopening.
+ *    The modes (off / note / paragraph) and the four colour treatments render and persist,
+ *    on a multi-paragraph note that also holds a list; each treatment selects its own SVG
+ *    artwork, the initial is drawn as a floated 60px drop cap, and a chosen treatment
+ *    survives closing and reopening. A note that still stores a legacy size/face keeps both
+ *    on disk (the artwork ignores them), so an older note round-trips unchanged.
  *
  *  Section 6 - the whole editor state persists.
  *    A document built through the real controls (text, marks, font, note ink, selection ink
@@ -50,7 +52,7 @@
  */
 import { dirname, join } from 'node:path'
 import os from 'node:os'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import {
   App,
   ROOT,
@@ -64,10 +66,9 @@ import {
 import { DEFAULT_FONT_STACK, INK_COLOURS, NOTE_FONTS } from '../../src/shared/richText.ts'
 import {
   DEFAULT_INITIALS,
-  INITIALS_FACES,
   INITIALS_MODES,
-  INITIALS_SIZES,
   INITIALS_TREATMENTS,
+  initialArtworkName,
   initialsClasses
 } from '../../src/shared/illuminatedInitials.ts'
 
@@ -108,6 +109,20 @@ const SEED_DOC = {
   ]
 }
 const SEED_TEXT = 'Hear yeoatsaleBye now'
+
+/**
+ * A single paragraph long enough to wrap well past a 60 CSS-pixel drop cap, used to measure
+ * that the artwork really is floated (the text clears it, then runs full width below it).
+ */
+const LONG_PARAGRAPH =
+  'Hear ye, good reader, and attend to this long opening line before the text can return to the full margin of the page. ' +
+  'A second sentence carries the paragraph on well past the height of the illuminated letter. ' +
+  'A third keeps the words flowing for a while yet, so that at least one line can begin clear of the artwork. ' +
+  'Before long the paragraph leaves the letter behind and the words can breathe across the whole width of the parchment.'
+const LONG_DOC = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: LONG_PARAGRAPH }] }]
+}
 
 /* ---------------------------------------------------------- stored-document helpers */
 
@@ -157,6 +172,16 @@ function textStyleOf(doc) {
 function hexToRgb(hex) {
   const value = hex.replace('#', '')
   return `rgb(${parseInt(value.slice(0, 2), 16)}, ${parseInt(value.slice(2, 4), 16)}, ${parseInt(value.slice(4, 6), 16)})`
+}
+
+/**
+ * The artwork file stem for one letter and treatment, e.g. `H-red-gold`.
+ *
+ * Vite fingerprints the emitted asset (`H-red-gold-<hash>.svg`), so a check tests that the
+ * drawn `<img>`'s `src` *contains* this stem rather than equals the whole name.
+ */
+function artworkStem(letter, treatment) {
+  return initialArtworkName(letter, treatment).replace(/\.svg$/, '')
 }
 
 /* ------------------------------------------------------ note-window driving helpers */
@@ -338,23 +363,89 @@ function textSpans(snapshot) {
   )
 }
 
-/** Every illuminated-initial `<span>` the editor is currently drawing. */
+/**
+ * Every illuminated initial the editor is currently drawing.
+ *
+ * The initial is an `<img>` carrying the approved SVG artwork, floated left of the paragraph
+ * (the drop cap); the letter the user typed stays in the document, hidden, inside
+ * `.illuminated-initial__letter`. Both are read here, so a check can weigh what is drawn
+ * against what the document still keeps.
+ */
 function initialSnapshot(cdp) {
   return cdp.evaluate(`(() => {
-    const nodes = [...document.querySelectorAll('.note-editor__content .illuminated-initial')]
+    const nodes = [...document.querySelectorAll('.note-editor__content img.illuminated-initial')]
     return nodes.map((el) => {
       const style = getComputedStyle(el)
       return {
         letter: el.getAttribute('data-initial'),
-        text: el.textContent,
-        colour: style.color,
-        borderColour: style.borderTopColor,
-        fontFamily: style.fontFamily,
-        fontSize: Math.round(parseFloat(style.fontSize) * 100) / 100,
-        display: style.display,
-        classes: el.className.trim().split(/\\s+/).sort().join(' ')
+        src: el.getAttribute('src'),
+        // ProseMirror tags its own widget wrapper; only our class names are reported.
+        classes: [...el.classList]
+          .filter((name) => !name.startsWith('ProseMirror'))
+          .sort()
+          .join(' '),
+        float: style.getPropertyValue('float'),
+        height: Math.round(parseFloat(style.height) * 100) / 100,
+        width: Math.round(parseFloat(style.width) * 100) / 100,
+        // An SVG that did not resolve would report naturalWidth 0 - a broken <img>.
+        loaded: el.complete === true && el.naturalWidth > 0
       }
     })
+  })()`)
+}
+
+/** The typed letters the view keeps in the document but hides behind their artwork. */
+function hiddenLetterSnapshot(cdp) {
+  return cdp.evaluate(`(() => {
+    const nodes = [...document.querySelectorAll('.note-editor__content .illuminated-initial__letter')]
+    return nodes.map((el) => ({
+      letter: el.getAttribute('data-initial'),
+      text: el.textContent,
+      fontSize: Math.round(parseFloat(getComputedStyle(el).fontSize) * 100) / 100
+    }))
+  })()`)
+}
+
+/**
+ * The measured layout of one drop cap against its paragraph's text lines.
+ *
+ * `float: left` is a claim about layout, so it is measured rather than assumed: the line
+ * boxes of the paragraph (one client rect per visual line) are compared with the artwork's
+ * own box, so a check can tell that the opening lines clear the image and a later line
+ * returns to the paragraph's full width.
+ */
+function wrapSnapshot(cdp) {
+  return cdp.evaluate(`(() => {
+    const img = document.querySelector('.note-editor__content img.illuminated-initial')
+    if (!img) return null
+    const para = img.closest('p')
+    if (!para) return null
+    const ir = img.getBoundingClientRect()
+    const pr = para.getBoundingClientRect()
+    // Measure the *text* line boxes only: one client rect per visual line, taken from the
+    // text nodes (so the artwork's own rect, and the zero-size hidden letter, are excluded).
+    const lines = []
+    const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent || !node.textContent.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const r of range.getClientRects()) {
+        if (r.width > 1 && r.height > 1) {
+          lines.push({
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom)
+          })
+        }
+      }
+    }
+    return {
+      img: { left: Math.round(ir.left), right: Math.round(ir.right), bottom: Math.round(ir.bottom), height: Math.round(ir.height) },
+      para: { left: Math.round(pr.left), right: Math.round(pr.right) },
+      lines
+    }
   })()`)
 }
 
@@ -366,14 +457,13 @@ function initialsControls(cdp) {
     return {
       group: !!document.querySelector('[role="group"][aria-label="Illuminated initial"]'),
       preview: !!document.querySelector('.format-toolbar__initial-preview'),
+      previewArt: !!document.querySelector('.format-toolbar__initial-preview-art'),
       modeOptions: opts('Illuminated initial'),
       treatmentOptions: opts('Initial colour treatment'),
-      sizeOptions: opts('Initial size'),
-      faceOptions: opts('Initial lettering'),
       mode: sel('Illuminated initial')?.value ?? null,
       treatment: sel('Initial colour treatment')?.value ?? null,
-      size: sel('Initial size')?.value ?? null,
-      face: sel('Initial lettering')?.value ?? null,
+      hasSizeControl: !!sel('Initial size'),
+      hasFaceControl: !!sel('Initial lettering'),
       inHeader: !!document.querySelector('.note__header .format-toolbar')
     }
   })()`)
@@ -718,24 +808,14 @@ async function sectionInitials(app, report, created, ctx) {
     JSON.stringify(controls?.treatmentOptions) === JSON.stringify(INITIALS_TREATMENTS.map((option) => option.id)),
     `treatments=${JSON.stringify(controls?.treatmentOptions)}`
   )
-  check(
-    'the three size presets are offered',
-    JSON.stringify(controls?.sizeOptions) === JSON.stringify(INITIALS_SIZES.map((option) => option.id)),
-    `sizes=${JSON.stringify(controls?.sizeOptions)}`
-  )
-  check(
-    'the decorative faces are the bundled manuscript fonts',
-    JSON.stringify(controls?.faceOptions) === JSON.stringify(INITIALS_FACES.map((option) => option.id)),
-    `faces=${JSON.stringify(controls?.faceOptions)}`
-  )
+  check('the legacy size control is no longer offered', controls?.hasSizeControl === false)
+  check('the legacy lettering control is no longer offered', controls?.hasFaceControl === false)
   check('a preview of the initial is shown', controls?.preview === true)
+  check('the preview shows the chosen treatment\u2019s artwork', controls?.previewArt === true)
   check(
     'the controls show the default settings',
-    controls?.mode === DEFAULT_INITIALS.mode &&
-      controls?.treatment === DEFAULT_INITIALS.treatment &&
-      controls?.size === DEFAULT_INITIALS.size &&
-      controls?.face === DEFAULT_INITIALS.face,
-    `mode=${controls?.mode} treatment=${controls?.treatment} size=${controls?.size} face=${controls?.face}`
+    controls?.mode === DEFAULT_INITIALS.mode && controls?.treatment === DEFAULT_INITIALS.treatment,
+    `mode=${controls?.mode} treatment=${controls?.treatment}`
   )
   check('the initials controls are not inside the heading drag surface', controls?.inHeader === false)
 
@@ -743,19 +823,39 @@ async function sectionInitials(app, report, created, ctx) {
   check('the default mode draws exactly one illuminated initial', drawn?.length === 1, `count=${drawn?.length}`)
   check('the initial is the note\u2019s first letter', drawn?.[0]?.letter === 'H', `letter=${q(drawn?.[0]?.letter)}`)
   check(
-    'the initial carries its treatment, size and face classes',
+    'the initial carries its treatment class',
     drawn?.[0]?.classes === initialsClasses(DEFAULT_INITIALS).split(' ').sort().join(' '),
     `classes=${q(drawn?.[0]?.classes)}`
+  )
+  check(
+    'the initial is drawn as an <img> of the letter\u2019s own artwork',
+    String(drawn?.[0]?.src ?? '').includes(artworkStem('H', DEFAULT_INITIALS.treatment)),
+    `src=${q(drawn?.[0]?.src)}`
+  )
+  check(
+    'the packaged artwork actually resolved (a loaded <img>, not a broken icon)',
+    drawn?.[0]?.loaded === true,
+    `loaded=${drawn?.[0]?.loaded} src=${q(drawn?.[0]?.src)}`
+  )
+  check('the initial is floated left as a drop cap', drawn?.[0]?.float === 'left', `float=${drawn?.[0]?.float}`)
+  check(
+    'the initial is drawn at the fixed 60 CSS-pixel height',
+    drawn?.[0]?.height === 60,
+    `height=${drawn?.[0]?.height}px`
+  )
+  const hidden = await hiddenLetterSnapshot(note.cdp)
+  check(
+    'the typed letter stays in the document, hidden behind the artwork',
+    hidden?.length === 1 &&
+      hidden[0].letter === 'H' &&
+      hidden[0].text === 'H' &&
+      hidden[0].fontSize === 0,
+    `hidden=${JSON.stringify(hidden)}`
   )
   check(
     'the drawn text is the paragraph \u2013 the letter was never duplicated',
     seeded?.text === SEED_TEXT,
     `rendered=${q(seeded?.text)}`
-  )
-  check(
-    'the initial is an ordinary inline run, so the caret can sit before, in and after it',
-    drawn?.[0]?.display === 'inline',
-    `display=${drawn?.[0]?.display}`
   )
   await persist(app)
   let file = await readNoteFile(ctx.notesDir, meta.id)
@@ -772,6 +872,7 @@ async function sectionInitials(app, report, created, ctx) {
   await sleep(400)
   drawn = await initialSnapshot(note.cdp)
   check('mode "off" draws no initial at all', drawn?.length === 0, `count=${drawn?.length}`)
+  check('mode "off" leaves no hidden letter behind either', (await hiddenLetterSnapshot(note.cdp))?.length === 0)
   check('the appearance controls are hidden while it is off', (await initialsControls(note.cdp))?.treatment === null)
   check('mode "off" left the text alone', (await editorSnapshot(note.cdp))?.text === SEED_TEXT)
   await persist(app)
@@ -822,11 +923,11 @@ async function sectionInitials(app, report, created, ctx) {
     await sleep(350)
     const one = (await initialSnapshot(note.cdp))?.[0]
     check(
-      `the "${treatment.label}" treatment paints the letter and its rule`,
+      `the "${treatment.label}" treatment selects its own artwork`,
       one?.classes.includes(`illuminated-initial--${treatment.id}`) &&
-        one?.colour === hexToRgb(treatment.colour) &&
-        one?.borderColour === hexToRgb(treatment.accent),
-      `colour=${one?.colour} border=${one?.borderColour}`
+        String(one?.src ?? '').includes(artworkStem('H', treatment.id)) &&
+        one?.loaded === true,
+      `src=${q(one?.src)} classes=${q(one?.classes)} loaded=${one?.loaded}`
     )
     check(`the "${treatment.label}" treatment left the text alone`, (await editorSnapshot(note.cdp))?.text === SEED_TEXT)
     await persist(app)
@@ -839,88 +940,134 @@ async function sectionInitials(app, report, created, ctx) {
   }
 
   log('')
-  log('--- the size presets ---')
-  const sizesSeen = {}
-  for (const size of INITIALS_SIZES) {
-    await chooseOption(note.cdp, 'select[aria-label="Initial size"]', size.id)
-    await sleep(350)
-    const one = (await initialSnapshot(note.cdp))?.[0]
-    sizesSeen[size.id] = one?.fontSize
-    check(
-      `the "${size.label}" size is applied and drawn larger than the body text`,
-      one?.classes.includes(`illuminated-initial--${size.id}`) && (one?.fontSize ?? 0) > 16,
-      `fontSize=${one?.fontSize}px classes=${q(one?.classes)}`
-    )
+  log('--- a legacy note that still stores a size and a face round-trips unchanged ---')
+  // Older notes carried a `size` and a `face`; the artwork makes both meaningless, so they
+  // are no longer offered anywhere. They must still survive, though: the note keeps exactly
+  // what it stored, seeded here through the note's own bridge and read straight back off
+  // disk, while the drawn initial honours the treatment alone. The reopen is what makes the
+  // editor re-read those settings, exactly as an older note would when it is first opened.
+  const legacy = {
+    mode: 'note',
+    treatment: 'green-gold',
+    size: 'large',
+    face: 'cormorant-garamond'
   }
+  await note.cdp.evaluate(`window.noteApi.setInitials(${JSON.stringify(legacy)})`)
+  await persist(app)
+  file = await readNoteFile(ctx.notesDir, meta.id)
   check(
-    'the three sizes really are ordered small < medium < large',
-    sizesSeen.small < sizesSeen.medium && sizesSeen.medium < sizesSeen.large,
-    `small=${sizesSeen.small} medium=${sizesSeen.medium} large=${sizesSeen.large}`
+    'a size and a face an older note stored are kept on disk, untouched',
+    JSON.stringify(file.style?.illuminatedInitials) === JSON.stringify(legacy),
+    `illuminatedInitials=${JSON.stringify(file.style?.illuminatedInitials)}`
   )
-  await chooseOption(note.cdp, 'select[aria-label="Initial size"]', 'medium')
-  await sleep(300)
+  note = await app.reopenNote(meta.id)
+  await waitForEditor(note.cdp)
+  const legacyDrawn = await initialSnapshot(note.cdp)
+  check(
+    'the artwork ignores the legacy size and face, drawing the treatment only',
+    legacyDrawn?.length === 1 &&
+      legacyDrawn[0].classes === initialsClasses(legacy).split(' ').sort().join(' ') &&
+      String(legacyDrawn[0].src ?? '').includes(artworkStem('H', 'green-gold')) &&
+      legacyDrawn[0].height === 60,
+    `initial=${JSON.stringify(legacyDrawn?.[0])}`
+  )
+  check('the legacy settings never touched the text', textOf(file.content) === SEED_TEXT)
 
   log('')
-  log('--- the decorative faces ---')
-  for (const face of INITIALS_FACES) {
-    await chooseOption(note.cdp, 'select[aria-label="Initial lettering"]', face.id)
-    await sleep(350)
-    const one = (await initialSnapshot(note.cdp))?.[0]
-    check(
-      `the "${face.label}" lettering is applied`,
-      one?.classes.includes(`illuminated-initial--${face.id}`) && (one?.fontFamily ?? '').includes(face.label),
-      `fontFamily=${q(one?.fontFamily)}`
-    )
-    check(`the "${face.label}" lettering left the text alone`, (await editorSnapshot(note.cdp))?.text === SEED_TEXT)
-    await persist(app)
-    file = await readNoteFile(ctx.notesDir, meta.id)
-    check(
-      `the "${face.label}" lettering is stored on the note`,
-      file.style?.illuminatedInitials?.face === face.id,
-      `face=${file.style?.illuminatedInitials?.face}`
-    )
-  }
-
-  log('')
-  log('--- a chosen appearance survives closing and reopening ---')
+  log('--- a chosen treatment survives closing and reopening ---')
+  await openPalette(note.cdp)
   await chooseOption(note.cdp, 'select[aria-label="Initial colour treatment"]', 'blue-gold')
-  await sleep(250)
-  await chooseOption(note.cdp, 'select[aria-label="Initial size"]', 'large')
-  await sleep(250)
-  await chooseOption(note.cdp, 'select[aria-label="Initial lettering"]', 'im-fell-english')
   await sleep(400)
   await persist(app)
   file = await readNoteFile(ctx.notesDir, meta.id)
   check(
-    'the chosen appearance is stored on the note',
+    'the chosen treatment is stored, and the legacy size and face were preserved',
     JSON.stringify(file.style?.illuminatedInitials) ===
-      JSON.stringify({ mode: 'note', treatment: 'blue-gold', size: 'large', face: 'im-fell-english' }),
+      JSON.stringify({ mode: 'note', treatment: 'blue-gold', size: 'large', face: 'cormorant-garamond' }),
     `illuminatedInitials=${JSON.stringify(file.style?.illuminatedInitials)}`
   )
-  check('choosing an appearance never changed the text', textOf(file.content) === SEED_TEXT)
+  check('choosing a treatment never changed the text', textOf(file.content) === SEED_TEXT)
 
   const reopened = await app.reopenNote(meta.id)
   await waitForEditor(reopened.cdp)
   await openPalette(reopened.cdp)
   const reopenedControls = await initialsControls(reopened.cdp)
   check(
-    'the toolbar reopened showing the chosen settings',
-    reopenedControls?.mode === 'note' &&
-      reopenedControls?.treatment === 'blue-gold' &&
-      reopenedControls?.size === 'large' &&
-      reopenedControls?.face === 'im-fell-english',
-    `mode=${reopenedControls?.mode} treatment=${reopenedControls?.treatment} size=${reopenedControls?.size} face=${reopenedControls?.face}`
+    'the toolbar reopened showing the chosen mode and treatment',
+    reopenedControls?.mode === 'note' && reopenedControls?.treatment === 'blue-gold',
+    `mode=${reopenedControls?.mode} treatment=${reopenedControls?.treatment}`
+  )
+  check(
+    'the legacy size and lettering controls are still not offered',
+    reopenedControls?.hasSizeControl === false && reopenedControls?.hasFaceControl === false
   )
   const reopenedDrawn = await initialSnapshot(reopened.cdp)
   check(
-    'the initial is redrawn with the chosen appearance',
+    'the initial is redrawn with the chosen treatment\u2019s artwork',
     reopenedDrawn?.length === 1 &&
       reopenedDrawn[0].letter === 'H' &&
-      reopenedDrawn[0].colour === hexToRgb(MANUSCRIPT_BLUE_HEX) &&
-      reopenedDrawn[0].fontFamily.includes('IM Fell English'),
+      reopenedDrawn[0].classes.includes('illuminated-initial--blue-gold') &&
+      String(reopenedDrawn[0].src ?? '').includes(artworkStem('H', 'blue-gold')) &&
+      reopenedDrawn[0].loaded === true,
     `initial=${JSON.stringify(reopenedDrawn?.[0])}`
   )
+  const reopenedFile = await readNoteFile(ctx.notesDir, meta.id)
+  check(
+    'the legacy size and face survived the reopen on disk',
+    JSON.stringify(reopenedFile.style?.illuminatedInitials) ===
+      JSON.stringify({ mode: 'note', treatment: 'blue-gold', size: 'large', face: 'cormorant-garamond' }),
+    `illuminatedInitials=${JSON.stringify(reopenedFile.style?.illuminatedInitials)}`
+  )
   check('the text survived the reopen unchanged', (await editorSnapshot(reopened.cdp))?.text === SEED_TEXT, `rendered=${q((await editorSnapshot(reopened.cdp))?.text)}`)
+
+  log('')
+  log('--- the drop cap is wrapped, then the text runs full width below it ---')
+  // A layout claim ("floated left of the paragraph") is measured, not assumed: on a paragraph
+  // long enough to run past the artwork, the opening lines begin to the right of the image,
+  // and a line that starts below the image begins back at the paragraph's own left edge.
+  const wrapMeta = await app.createNote()
+  created.push(wrapMeta.id)
+  let wrapNote = await app.openNoteWindow(wrapMeta.id)
+  await wrapNote.cdp.evaluate(`window.noteApi.setContent(${q(LONG_DOC)})`)
+  await persist(app)
+  wrapNote = await app.reopenNote(wrapMeta.id)
+  await waitForEditor(wrapNote.cdp)
+  const wrap = await wrapSnapshot(wrapNote.cdp)
+  check('the long paragraph draws its drop cap', !!wrap && wrap.lines.length >= 4, `lines=${wrap?.lines?.length}`)
+  check(
+    'the opening line clears the artwork instead of overlapping it',
+    !!wrap && wrap.lines[0].left >= wrap.img.right - 4,
+    `firstLineLeft=${wrap?.lines?.[0]?.left} imageRight=${wrap?.img?.right}`
+  )
+  check(
+    'a line below the artwork returns to the paragraph\u2019s full width',
+    !!wrap && wrap.lines.some((line) => line.top >= wrap.img.bottom - 2 && line.left <= wrap.para.left + 4),
+    `imageBottom=${wrap?.img?.bottom} paraLeft=${wrap?.para?.left} lines=${JSON.stringify(wrap?.lines)}`
+  )
+  check(
+    'no text line overruns the paragraph\u2019s right edge',
+    !!wrap && wrap.lines.every((line) => line.right <= wrap.para.right + 4),
+    `paraRight=${wrap?.para?.right} lines=${JSON.stringify(wrap?.lines)}`
+  )
+
+  // The measurements above are geometry; this is real pixels. The note window's own
+  // screenshot is saved so the drop cap and the way the text wraps around it can be looked
+  // at directly, not merely inferred from numbers.
+  let shot = null
+  try {
+    await wrapNote.cdp.send('Page.enable')
+    shot = await wrapNote.cdp.send('Page.captureScreenshot', { format: 'png' })
+  } catch {
+    shot = null
+  }
+  if (shot?.data) {
+    await writeFile(join(ROOT, 'scripts', 'verify', 'results', 'initials-dropcap.png'), Buffer.from(shot.data, 'base64'))
+  }
+  check(
+    'a screenshot of the rendered drop cap was saved for visual review',
+    !!shot?.data && shot.data.length > 0,
+    `base64 chars=${shot?.data?.length ?? 0}`
+  )
 }
 
 /* --------------------------------------------------------- section 6: full persistence */
@@ -956,9 +1103,6 @@ async function sectionPersistence(app, report, created, ctx) {
   await sleep(250)
   await chooseOption(note.cdp, 'select[aria-label="Initial colour treatment"]', 'green-gold')
   await sleep(200)
-  await chooseOption(note.cdp, 'select[aria-label="Initial size"]', 'large')
-  await sleep(200)
-  await chooseOption(note.cdp, 'select[aria-label="Initial lettering"]', 'cormorant-garamond')
   await persist(app)
 
   const beforeFile = await readNoteFile(ctx.notesDir, meta.id)
@@ -981,8 +1125,15 @@ async function sectionPersistence(app, report, created, ctx) {
   check('the whole-note ink is on disk', beforeFile.style?.inkColour === MANUSCRIPT_BLUE_HEX, `style=${JSON.stringify(beforeFile.style)}`)
   check(
     'the illuminated-initial settings are on disk',
+    // The controls carry the whole settings object, so the size and face a fresh note was
+    // seeded with (the defaults) ride along untouched while the mode and treatment change.
     JSON.stringify(beforeFile.style?.illuminatedInitials) ===
-      JSON.stringify({ mode: 'note', treatment: 'green-gold', size: 'large', face: 'cormorant-garamond' }),
+      JSON.stringify({
+        mode: 'note',
+        treatment: 'green-gold',
+        size: DEFAULT_INITIALS.size,
+        face: DEFAULT_INITIALS.face
+      }),
     `illuminatedInitials=${JSON.stringify(beforeFile.style?.illuminatedInitials)}`
   )
 
@@ -1017,12 +1168,13 @@ async function sectionPersistence(app, report, created, ctx) {
   )
   const ini = await initialSnapshot(reopened.cdp)
   check(
-    'the illuminated initial reopened with the chosen appearance',
+    'the illuminated initial reopened with the chosen treatment\u2019s artwork',
     ini?.length === 1 &&
       ini[0].letter === 'H' &&
-      ini[0].classes.includes('illuminated-initial--green-gold') &&
-      ini[0].classes.includes('illuminated-initial--large') &&
-      ini[0].fontFamily.includes('Cormorant Garamond'),
+      ini[0].classes ===
+        initialsClasses({ ...DEFAULT_INITIALS, mode: 'note', treatment: 'green-gold' }).split(' ').sort().join(' ') &&
+      String(ini[0].src ?? '').includes(artworkStem('H', 'green-gold')) &&
+      ini[0].loaded === true,
     `initial=${JSON.stringify(ini?.[0])}`
   )
   const bar = await toolbarSnapshot(reopened.cdp)

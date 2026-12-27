@@ -1,6 +1,7 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
 import type { IlluminatedInitialsStyle, TipTapDoc } from '../../../shared/noteFile'
+import { initialArtworkUrl } from '../illuminatedInitialAssets'
 import { createEditorExtensions } from './extensions'
 import { FormatToolbar } from './FormatToolbar'
 
@@ -62,7 +63,11 @@ export function NoteEditor({ doc, inkColour, initials, onChange, onEditorReady }
   initialsRef.current = initials
 
   const editor = useEditor({
-    extensions: createEditorExtensions({ getInitials: () => initialsRef.current }),
+    extensions: createEditorExtensions({
+      getInitials: () => initialsRef.current,
+      // The renderer owns the artwork mapping; the plugin never imports the assets itself.
+      getArtwork: initialArtworkUrl
+    }),
     content: openingDoc.current,
     // Create the instance after the first paint rather than during render.
     immediatelyRender: false,
