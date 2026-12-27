@@ -116,6 +116,13 @@ Node's built-in test runner over the pure modules and the renderer/editor logic:
 | `src/main/storage/writeQueue.test.mjs` | The debounced, serialised write queue |
 | `src/main/storage/noteStore.test.mjs` | Atomic per-note JSON store |
 | `src/main/storage/autosave.test.mjs` | Autosave wiring (content, ink, initials, paper) |
+| `src/main/storage/storageDir.test.mjs` | Storage-directory resolution and the verification-mode override |
+| `src/main/packaging.test.mjs` | Packaging allow-list and bundled-asset guard |
+| `src/main/startup/loginItem.test.mjs` | Windows login-item construction and state reporting |
+| `src/main/startup/preferences.test.mjs` | The mirrored startup preference (read-merge-write) |
+| `src/main/startup/secondInstance.test.mjs` | The second-instance gate |
+| `src/main/startup/restore.test.mjs` | Startup note-restoration orchestration |
+| `src/main/startup/settings.test.mjs` | The dashboard's global startup-setting state |
 | `src/renderer/src/editor/editor.test.mjs` | The TipTap editor and toolbar (jsdom) |
 | `src/renderer/src/components/dashboardModel.test.mjs` | Dashboard view-state logic |
 | `src/renderer/src/noteStyles.test.mjs` | The note stylesheet contract (full-window paper, no removed recipes) |
@@ -164,6 +171,13 @@ src/
       noteStore.ts               # atomic per-note JSON files inside the storage folder
       noteRepository.ts          # in-memory registry + debounced autosave
       writeQueue.ts              # debounced, serialised write queue (no imports)
+      storageDir.ts              # resolves the Documents storage folder (verification override)
+    startup/
+      loginItem.ts               # the Windows login item (Electron-free)
+      preferences.ts             # the mirrored startup preference in preferences.json
+      secondInstance.ts          # single-instance gate: activate now or remember for later
+      settings.ts                # the dashboard's global startup-setting state
+      restore.ts                 # startup note restoration (Display on Startup)
   preload/
     index.ts                     # contextBridge API (noteApi + devApi + libraryApi)
   renderer/
@@ -171,6 +185,8 @@ src/
     src/
       main.tsx                   # React entry point (+ the bundled font faces)
       App.tsx                    # query routing: ?dashboard=1, ?panel=1, or note window
+      paperAppearance.ts         # Quill palette selection + paper-save bookkeeping (pure)
+      paperTextures.ts           # the four bundled paper texture URLs
       components/
         Dashboard.tsx            # the user-facing Dashboard / Note Library
         NoteCard.tsx             # one library entry (title, status, excerpt, actions)
@@ -185,7 +201,7 @@ src/
         extensions.ts            # the TipTap extension list (the only place it is declared)
         illuminatedInitials.ts   # the initial as a ProseMirror decoration (never stored)
         NoteEditor.tsx           # the editor instance inside one note
-        FormatToolbar.tsx        # the compact formatting bar (incl. the initial controls)
+        FormatToolbar.tsx        # the compact formatting bar (bold, italic, underline, strike, lists, font)
       styles/
         note.css                 # parchment visual design + resize handles
         editor.css               # editor content + formatting-bar styling
@@ -199,6 +215,7 @@ src/
     richText.ts                  # ink palette, font list, formatting reader
     illuminatedInitials.ts       # the initial vocabulary: modes, treatments, which letter
     paper.ts                     # paper appearance vocabulary and normalisation
+    startup.ts                   # startup-setting IPC types shared with the dashboard
     resize.ts                    # pure resize geometry (main + renderer)
 scripts/
   verify/                        # Windows integration harnesses (see Testing)

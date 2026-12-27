@@ -579,8 +579,3 @@ export function endResize(noteId: string): void {
   const entry = windows.get(noteId)
   if (entry) entry.resize = null
 }
-
-/** Number of note windows currently open. */
-export function noteCount(): number {
-  return windows.size
-}

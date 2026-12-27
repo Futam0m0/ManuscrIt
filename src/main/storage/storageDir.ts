@@ -68,7 +68,7 @@ export const VERIFY_MODE_ENV = 'MSN_VERIFY_MODE'
 /** The throwaway-directory override; only honoured in a declared verification run. */
 export const STORAGE_DIR_ENV = 'MSN_STORAGE_DIR'
 /** The value {@link VERIFY_MODE_ENV} must have. */
-export const VERIFY_MODE_MARKER = '1'
+const VERIFY_MODE_MARKER = '1'
 
 /**
  * Whether this is a genuinely packaged, shipped build.

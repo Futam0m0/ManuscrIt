@@ -23,10 +23,10 @@
  */
 
 /** The `startup` section of `Settings/preferences.json`. */
-export const STARTUP_SECTION = 'startup'
+const STARTUP_SECTION = 'startup'
 
 /** The key inside `startup` that mirrors the Windows login item. */
-export const OPEN_AT_LOGIN_KEY = 'openAtLogin'
+const OPEN_AT_LOGIN_KEY = 'openAtLogin'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
