@@ -6,7 +6,7 @@ A medieval-inspired desktop notes application for Windows. Create beautiful parc
 
 Write, collect your thoughts, and return to them whenever you need. Each note is a little piece of parchment, ready for your next idea.
 
-\<p align="center">   \*\*[ Download ManuscrIt 0.1.0 ]\([https://github.com/Futam0m0/ManuscrIt/releases/latest)\*\*](https://github.com/Futam0m0/ManuscrIt/releases/latest\)**)   ·   [User Guide]\(docs/USER_GUIDE.md)   ·   [Developer Guide]\(docs/DEVELOPER_GUIDE.md) \</p>
+[**Download ManuscrIt 0.1.0**](https://github.com/Futam0m0/ManuscrIt/releases/latest) · [User Guide](docs/USER_GUIDE.md) · [Developer Guide](docs/DEVELOPER_GUIDE.md)
 
 ---
 
@@ -100,12 +100,12 @@ The 0.1.0 release passed:
 
 ## Project documentation
 
-| Document                                   | Description                              |
-| ------------------------------------------ | ---------------------------------------- |
-| [User Guide](docs/USER_GUIDE.md)           | Installation, features, and everyday use |
-| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Architecture, development, and testing   |
-| [Credits](CREDITS.md)                      | Artwork, fonts, and third-party assets   |
-| [License](LICENSE)                         | Project license                          |
+| Document | Description |
+|---|---|
+| [User Guide](docs/USER_GUIDE.md) | Installation, features, and everyday use |
+| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Architecture, development, and testing |
+| [Credits](CREDITS.md) | Artwork, fonts, and third-party assets |
+| [License](LICENSE) | Project license |
 
 ---
 
@@ -121,7 +121,4 @@ It is a small, evolving project, built with care and intended to remain free to 
 
 ---
 
-\<p align="center">
-&#x20; \*Scripta manent — what is written remains.\*
-\</p>
-
+*Scripta manent — what is written remains.*
