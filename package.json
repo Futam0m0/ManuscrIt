@@ -53,7 +53,8 @@
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "assets/icon/ManuscrIt-parchment.ico"
     }
   }
 }
