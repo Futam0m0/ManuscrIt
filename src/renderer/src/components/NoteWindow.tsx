@@ -460,8 +460,8 @@ export default function NoteWindow() {
             <button
               className="note__action"
               type="button"
-              title="New note (temporary development control)"
-              aria-label="Create another note"
+              title="Add note"
+              aria-label="Add note"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleCreateNote}
             >
