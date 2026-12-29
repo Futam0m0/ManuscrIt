@@ -1,93 +1,124 @@
-# ManuscrIt
+# ✦ ManuscrIt
 
-ManuscrIt is a free desktop app for Windows that puts **parchment notes on your desktop**.
-Each note is a small sheet of aged paper that lives on the desktop itself — behind your open
-windows, alongside your icons — and you can move it, resize it and write on it just like a
-real sticky note.
+### Your thoughts, set in parchment.
 
-Everything stays on your own PC. There is no account, no cloud service, no database and no
-internet connection required.
+A medieval-inspired desktop notes application for Windows. Create beautiful parchment notes that live directly on your desktop, alongside your icons and behind your open windows.
 
----
+Write, collect your thoughts, and return to them whenever you need. Each note is a little piece of parchment, ready for your next idea.
 
-## What you can do with ManuscrIt
-
-- **Keep notes on the desktop.** Notes sit on the desktop layer, so they are there whenever
-  you show the desktop (`Win`+`D`). While you work they stay quietly behind your other
-  windows, and they never clutter the taskbar.
-- **Write with a small, focused editor.** Bold, italic, underline and strikethrough, bullet
-  and numbered lists, five fonts and eight manuscript ink colours.
-- **Make your notes look like a manuscript.** Turn on an *illuminated initial* — a decorated
-  first letter — and choose one of four paper materials, from aged parchment to handmade
-  paper.
-- **Keep a library of notes.** The **Dashboard** lists every note, newest first, and lets you
-  search the titles and the full text.
-- **Never lose a note by accident.** Deleting a note does not throw it away: it moves to a
-  **Deleted notes** area you can restore from. Notes also keep a short history of their
-  previous versions.
-- **Come back to the same desk.** Mark a note **Display on Startup** and it is put back on the
-  desktop the next time ManuscrIt starts. You can also let Windows launch ManuscrIt for you
-  when you sign in.
+[**Download ManuscrIt 0.1.0**](https://github.com/Futam0m0/ManuscrIt/releases/latest) · [User Guide](docs/USER_GUIDE.md) · [Developer Guide](docs/DEVELOPER_GUIDE.md)
 
 ---
 
-## Install
+## ❧ Features
 
-1. Run the installer, **`ManuscrIt Setup 0.1.0.exe`**, and follow the prompts. ManuscrIt
-   installs for the current user only, so no administrator password is needed.
-2. When it finishes, ManuscrIt is added to your **Start Menu** and a shortcut appears on your
-   **Desktop**.
-3. To remove it later, open **Settings → Apps → Installed apps**, find **ManuscrIt** and
-   choose **Uninstall**. Your notes are **not** deleted when you uninstall.
+### A desktop of parchment
 
-## First launch
+- Notes live directly on the Windows desktop, alongside your desktop icons.
+- Move and resize notes freely.
+- Positions and content persist between sessions.
+- Four paper materials: aged parchment, vellum, weathered parchment, and handmade paper.
 
-Start ManuscrIt from the Start Menu or the desktop shortcut. The **Dashboard** opens — an
-ordinary Windows window listing your notes. Click **New note** to create your first parchment;
-it appears on the desktop straight away. To see it, show the desktop with `Win`+`D` or
-minimise your open windows.
+### A little room to write
 
----
+- Rich-text editing with bold, italic, underline, and strikethrough.
+- Bulleted and numbered lists.
+- Multiple typefaces and text colours.
+- Automatic saving and version backups.
 
-## Learn more
+### Illuminated initials
 
-- **[User guide](docs/USER_GUIDE.md)** — how to use every feature, step by step.
-- **[Where your notes are stored](docs/USER_GUIDE.md#where-your-notes-are-stored)** — autosave,
-  deleted notes and version backups.
-- **[Troubleshooting](docs/USER_GUIDE.md#troubleshooting)** — answers to common questions.
-- **[Credits and licences](CREDITS.md)** — paper textures, fonts and their attribution.
+- 104 individually designed medieval capitals.
+- Four colour treatments: red and gold, blue and gold, green and gold, and gold.
+- Optional illuminated initials at the beginning of a note or each paragraph.
+- Inspired by the decorated initials found in medieval manuscripts.
 
-## Requirements
+### Your notes, organised
 
-- **Windows 11 (x64).** ManuscrIt has been built and tested on Windows 11. Windows 10 and
-  other platforms have **not** been verified.
-
----
-
-## For developers
-
-ManuscrIt is an Electron application written with React and TypeScript. Full setup,
-architecture, security notes and testing instructions live in the
-**[developer guide](docs/DEVELOPER_GUIDE.md)**. The essentials:
-
-```powershell
-npm install        # install dependencies
-npm run dev        # run the app with hot reload
-npm test           # unit tests
-npm run typecheck  # TypeScript checks
-npm run build      # type-check, then build main + preload + renderer into out/
-npm run verify     # Windows integration harnesses (run a build first)
-npm run dist       # build and package a Windows installer with electron-builder
-```
-
-**Tech stack:** Electron shell, React + TypeScript UI, TipTap rich text, `electron-vite`
-build, plain CSS, and `koffi` for the Win32 desktop-layer integration.
+- A dashboard to browse, search, create, and manage notes.
+- Recover deleted notes.
+- Restore selected notes when ManuscrIt starts.
+- Optional launch when Windows starts.
 
 ---
 
-## Licence
+## ✧ Screenshots
 
-MIT — see [LICENSE](LICENSE). Copyright 2026 Futam0m0.
+*Screenshots coming soon.*
 
-Bundled paper textures and fonts are third-party assets with their own licences; see
-[CREDITS.md](CREDITS.md) for the full attribution.
+---
+
+## Installation
+
+1. Visit the [Releases page](https://github.com/Futam0m0/ManuscrIt/releases/latest).
+2. Download **ManuscrIt Setup 0.1.0.exe**.
+3. Run the installer and follow the instructions.
+4. Launch ManuscrIt from the Start Menu or desktop shortcut.
+
+**Platform:** Windows 11 (64-bit).
+
+> **Windows security notice:** The installer is currently unsigned. Windows SmartScreen may display a warning when you run it. This is expected for the current release.
+
+Windows 10 and multi-monitor configurations have not yet been verified.
+
+---
+
+## Getting started
+
+- Open ManuscrIt to access the dashboard.
+- Create a note and begin writing.
+- Move or resize it to arrange your desktop.
+- Close a note when you're finished; your work is saved automatically.
+- Reopen your notes from the dashboard whenever you need them.
+
+For more detailed instructions, see the [User Guide](docs/USER_GUIDE.md).
+
+---
+
+## Built with
+
+ManuscrIt is built with free and open-source technologies:
+
+- [Electron](https://www.electronjs.org/) — Desktop application framework
+- [React](https://react.dev/) — User interface
+- [TypeScript](https://www.typescriptlang.org/) — Application logic
+- [Vite](https://vite.dev/) — Development and build tooling
+- [TipTap](https://tiptap.dev/) — Rich-text editing
+
+---
+
+## Verification
+
+The 0.1.0 release passed:
+
+- **456 unit tests**
+- **461 integration checks**
+- Windows 11 x64 packaging and executable/icon resource verification.
+- Existing user-data preservation checks.
+
+---
+
+## Project documentation
+
+| Document | Description |
+|---|---|
+| [User Guide](docs/USER_GUIDE.md) | Installation, features, and everyday use |
+| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Architecture, development, and testing |
+| [Credits](CREDITS.md) | Artwork, fonts, and third-party assets |
+| [License](LICENSE) | Project license |
+
+---
+
+## ✦ A note on the project
+
+ManuscrIt began as a simple idea: what if desktop notes felt a little more personal?
+
+Rather than another floating window or plain text box, ManuscrIt brings the atmosphere of handwritten manuscripts to the modern desktop.
+
+It is a small, evolving project, built with care and intended to remain free to use.
+
+**Thank you for giving ManuscrIt a place on your desktop.**
+
+---
+
+*Scripta manent — what is written remains.*
