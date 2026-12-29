@@ -1,6 +1,6 @@
 {
   "name": "medieval-sticky-notes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ManuscrIt - a Windows desktop sticky-note application with a medieval manuscript appearance: frameless parchment notes living on the desktop layer behind icons and application windows, rich-text editing, local persistence, and a dashboard for browsing the note library.",
   "author": "Futam0m0",
   "license": "MIT",

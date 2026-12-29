@@ -6,7 +6,7 @@ A medieval-inspired desktop notes application for Windows. Create beautiful parc
 
 Write, collect your thoughts, and return to them whenever you need. Each note is a little piece of parchment, ready for your next idea.
 
-[**Download ManuscrIt 0.1.0**](https://github.com/Futam0m0/ManuscrIt/releases/latest) · [User Guide](docs/USER_GUIDE.md) · [Developer Guide](docs/DEVELOPER_GUIDE.md)
+[**Download ManuscrIt 0.1.1**](https://github.com/Futam0m0/ManuscrIt/releases/latest) · [User Guide](docs/USER_GUIDE.md) · [Developer Guide](docs/DEVELOPER_GUIDE.md)
 
 ---
 
@@ -51,7 +51,7 @@ Write, collect your thoughts, and return to them whenever you need. Each note is
 ## Installation
 
 1. Visit the [Releases page](https://github.com/Futam0m0/ManuscrIt/releases/latest).
-2. Download **ManuscrIt Setup 0.1.0.exe**.
+2. Download **ManuscrIt Setup 0.1.1.exe**.
 3. Run the installer and follow the instructions.
 4. Launch ManuscrIt from the Start Menu or desktop shortcut.
 
@@ -89,10 +89,10 @@ ManuscrIt is built with free and open-source technologies:
 
 ## Verification
 
-The 0.1.0 release passed:
+The 0.1.1 release passed:
 
 - **456 unit tests**
-- **461 integration checks**
+- **427 integration checks**
 - Windows 11 x64 packaging and executable/icon resource verification.
 - Existing user-data preservation checks.
 

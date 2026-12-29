@@ -25,7 +25,7 @@ the [developer guide](DEVELOPER_GUIDE.md) instead.
 
 ### Installing ManuscrIt
 
-Run **`ManuscrIt Setup 0.1.0.exe`** and follow the prompts. ManuscrIt installs for the current
+Run **`ManuscrIt Setup 0.1.1.exe`** and follow the prompts. ManuscrIt installs for the current
 user only, so you do not need an administrator password. When setup finishes you will find
 ManuscrIt in your **Start Menu**, and a shortcut on your **Desktop**.
 
