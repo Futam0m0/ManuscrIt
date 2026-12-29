@@ -420,7 +420,7 @@ async function main() {
     const initialDom = await readDashboard(dash)
     check(
       'the dashboard window is open and draws the library',
-      initialDom.mounted === true && initialDom.title === 'Medieval Sticky Notes',
+      initialDom.mounted === true && initialDom.title === 'ManuscrIt',
       `mounted=${initialDom.mounted} title=${q(initialDom.title)}`
     )
     const apiKeys = await dash.evaluate('Object.keys(window.libraryApi).sort().join(",")')

@@ -30,11 +30,11 @@ function describe(error: unknown): string {
 function startupHint(state: StartupSettingState | null): string {
   if (!state) return 'Reading the Windows setting...'
   if (!state.supported) return 'Only available on Windows.'
-  if (state.enabled) return 'Medieval Sticky Notes starts when you sign in to Windows.'
+  if (state.enabled) return 'ManuscrIt starts when you sign in to Windows.'
   if (state.disabledByUser) {
     return 'The Windows startup item is switched off (for example in Task Manager).'
   }
-  return 'Medieval Sticky Notes will not start with Windows.'
+  return 'ManuscrIt will not start with Windows.'
 }
 
 /**
@@ -307,7 +307,7 @@ export default function Dashboard() {
     <div className="dashboard">
       <div className="dashboard__inner">
         <header className="dashboard__header">
-          <h1 className="dashboard__title">Medieval Sticky Notes</h1>
+          <h1 className="dashboard__title">ManuscrIt</h1>
           <p className="dashboard__subtitle">Your library of parchments</p>
         </header>
 

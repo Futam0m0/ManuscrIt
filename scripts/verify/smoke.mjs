@@ -82,7 +82,7 @@ const SW_RESTORE = 9
 /** The Chromium window class every Electron window uses. */
 const ELECTRON_CLASS = 'Chrome_WidgetWin_1'
 /** The dashboard's window title; `page-title-updated` is prevented, so it never changes. */
-const DASHBOARD_TITLE = 'Medieval Sticky Notes'
+const DASHBOARD_TITLE = 'ManuscrIt'
 
 /* ------------------------------------------------------------ koffi bindings */
 

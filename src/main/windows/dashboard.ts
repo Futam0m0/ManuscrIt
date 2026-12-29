@@ -87,7 +87,7 @@ export function openDashboard(options: OpenDashboardOptions = {}): void {
     // much smaller without anything overflowing.
     minWidth: 620,
     minHeight: 460,
-    title: 'Medieval Sticky Notes',
+    title: 'ManuscrIt',
     // Parchment-coloured so the first paint is already the right colour, and never a white
     // flash. The renderer paints its own background on top of this.
     backgroundColor: '#e9d8ac',

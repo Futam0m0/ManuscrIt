@@ -492,7 +492,7 @@ function openDevPanel(): void {
     height: 660,
     minWidth: 420,
     minHeight: 360,
-    title: 'Medieval Sticky Notes - development controls (temporary)',
+    title: 'ManuscrIt - development controls (temporary)',
     backgroundColor: '#f6ecd4',
     show: false,
     webPreferences: {
@@ -504,6 +504,9 @@ function openDevPanel(): void {
   })
 
   panel.setMenu(null)
+  // The page carries the application's own title, which would otherwise overwrite the panel's
+  // distinct development title; keep this window's declared title so it stays unambiguous.
+  panel.on('page-title-updated', (event) => event.preventDefault())
   panel.once('ready-to-show', () => panel.show())
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
